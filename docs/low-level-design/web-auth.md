@@ -81,7 +81,7 @@ WEB_AUTH_PASSWORD_RESET_URL=https://crumpapp.xyz/reset-password
 resolver 127.0.0.11 valid=10s ipv6=off;
 set $config_shop_web http://config-shop-web:80;
 
-location ~ ^/(login|register|dashboard|confirm-email|resend-confirmation|forgot-password|reset-password|link-telegram\.html)?$ {
+location ~ ^/(login|register|dashboard|info/?|confirm-email|resend-confirmation|forgot-password|reset-password|link-telegram\.html)?$ {
     proxy_pass $config_shop_web;
 }
 
@@ -94,7 +94,7 @@ location ^~ /assets/ {
 Если `resolver` уже задан в этом блоке, используйте действующую директиву с Docker DNS.
 Маршрут `/api/` продолжает вести на бэкенд. Для прокси-заголовков API действуют
 настройки из раздела про IP-лимиты. После изменения выполните `nginx -t`,
-перезагрузите nginx и проверьте `/`, `/login` и `/api/me` без JWT.
+перезагрузите nginx и проверьте `/`, `/login`, `/info`, `/api/info` и `/api/me` без JWT.
 
 Для локальной разработки запустите в `frontend/` команды `npm ci` и
 `npm run dev` на Node.js 24. Vite проксирует `/api` на `http://localhost:8443`;

@@ -3,6 +3,15 @@ info:
   title: Config Shop Web API
   version: 1.0.0
 paths:
+  /api/info:
+    get:
+      operationId: getShopInfo
+      responses:
+        '200':
+          description: Public seller details, terms and subscription prices
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopInfo' }
   /api/auth/register:
     post:
       operationId: register
@@ -258,6 +267,38 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
   schemas:
+    ShopInfo:
+      type: object
+      required: [seller, agreementUrl, catalog]
+      properties:
+        seller:
+          type: object
+          required: [name, inn, phone, email, address]
+          properties:
+            name: { type: string }
+            inn: { type: string }
+            phone: { type: string }
+            email: { type: string }
+            address: { type: string }
+        agreementUrl: { type: string }
+        catalog:
+          type: object
+          required: [periods, rows]
+          properties:
+            periods:
+              type: array
+              items: { type: integer, description: Subscription duration in days }
+            rows:
+              type: array
+              items:
+                type: object
+                required: [devices, prices]
+                properties:
+                  devices: { type: integer }
+                  prices:
+                    type: array
+                    description: Prices in RUB in the same order as periods
+                    items: { type: integer, format: int64 }
     RenewalOptions:
       type: object
       required: [currentExpiresAt, deviceLimit, estimated, options]

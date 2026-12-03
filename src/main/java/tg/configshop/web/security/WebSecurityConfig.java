@@ -93,6 +93,7 @@ public class WebSecurityConfig {
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/api/info").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/confirm-email",
                                 "/api/auth/resend-confirmation", "/api/auth/login", "/api/auth/refresh",
                                 "/api/auth/logout", "/api/auth/forgot-password", "/api/auth/reset-password",

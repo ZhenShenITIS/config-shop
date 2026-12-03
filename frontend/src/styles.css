@@ -114,6 +114,9 @@ a { color: #17684e; text-underline-offset: 0.2em; }
 .balance-value { font-size: clamp(1.8rem, 5vw, 2.6rem); font-weight: 720; letter-spacing: -0.05em; }
 .subscriptions-card { max-width: 100%; }
 .connection-panel { border-top: 1px solid #e3eae3; padding-top: 18px; }
+.seller-details { display: grid; gap: 12px; margin: 0; }
+.seller-details dt { font-weight: 600; }
+.seller-details dd { margin: 0; overflow-wrap: anywhere; }
 .link-code {
   display: flex;
   flex-wrap: wrap;

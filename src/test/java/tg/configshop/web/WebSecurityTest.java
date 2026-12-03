@@ -39,6 +39,7 @@ import tg.configshop.services.ExternalTrafficService;
 import tg.configshop.services.PaymentService;
 import tg.configshop.services.PlategaCallbackService;
 import tg.configshop.services.SubscriptionChangeService;
+import tg.configshop.services.SubscriptionPricing;
 import tg.configshop.telegram.bot.WebhookBot;
 import tg.configshop.telegram.bot.WebhookController;
 import tg.configshop.telegram.config.TelegramWebhookSecret;
@@ -67,11 +68,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(controllers = MeController.class, properties = {
         "web.auth.jwt-secret-base64=" + WebSecurityTest.SECRET_BASE64,
         "web.auth.issuer=config-shop", "web.auth.audience=config-shop-web-api", "start.webhook=true",
-        "TELEGRAM_BOT_TOKEN=test-token", "PAY_MERCHANT_ID=test-merchant", "PAY_SECRET=test-payment-secret"
+        "TELEGRAM_BOT_TOKEN=test-token", "PAY_MERCHANT_ID=test-merchant", "PAY_SECRET=test-payment-secret",
+        "WEB_SELLER_NAME=Имя исполнителя", "WEB_SELLER_INN=012345678901", "WEB_SELLER_EMAIL=seller@example.com",
+        "AGREEMENT_URL=https://example.com/agreement", "MIN_DEVICE_COUNT=2", "MAX_DEVICE_COUNT=3",
+        "BASE_PRICE_FOR_1_MONTH=100", "BASE_PRICE_FOR_3_MONTH=300", "BASE_PRICE_FOR_6_MONTH=600",
+        "BASE_PRICE_FOR_12_MONTH=1200", "EXTRA_PER_DEVICE_1_MONTH=25", "EXTRA_PER_DEVICE_3_MONTH=59",
+        "EXTRA_PER_DEVICE_6_MONTH=100", "EXTRA_PER_DEVICE_12_MONTH=200", "TRAFFIC_LIMIT_PER_DEVICE=1000"
 })
 @Import({WebSecurityConfig.class, WebJwtAuthenticationConverter.class, RemnawaveWebhookController.class,
         WebhookController.class, TelegramWebhookSecret.class, WebSecurityTest.TestRoutes.class,
-        PlategaWebhookController.class, WebTopUpController.class, WebRenewalController.class, WebAuthExceptionHandler.class})
+        PlategaWebhookController.class, WebTopUpController.class, WebRenewalController.class, WebAuthExceptionHandler.class,
+        WebInfoController.class, SubscriptionPricing.class})
 @ActiveProfiles("dev")
 class WebSecurityTest {
     static final String SECRET_BASE64 = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZg==";
@@ -121,6 +128,26 @@ class WebSecurityTest {
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.error").value("unauthorized"));
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    void showsConfiguredSellerAndSubscriptionPricesWithoutAuthentication() throws Exception {
+        mvc.perform(get("/api/info"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.seller.name").value("Имя исполнителя"))
+                .andExpect(jsonPath("$.seller.inn").value("012345678901"))
+                .andExpect(jsonPath("$.seller.email").value("seller@example.com"))
+                .andExpect(jsonPath("$.agreementUrl").value("https://example.com/agreement"))
+                .andExpect(jsonPath("$.catalog.periods[0]").value(30))
+                .andExpect(jsonPath("$.catalog.periods[3]").value(360))
+                .andExpect(jsonPath("$.catalog.rows[0].devices").value(2))
+                .andExpect(jsonPath("$.catalog.rows[0].prices[0]").value(100))
+                .andExpect(jsonPath("$.catalog.rows[1].devices").value(3))
+                .andExpect(jsonPath("$.catalog.rows[1].prices[0]").value(125))
+                .andExpect(jsonPath("$.catalog.rows[1].prices[3]").value(1400))
+                .andExpect(content().string(not(containsString("test-payment-secret"))));
+        mvc.perform(post("/api/info")).andExpect(status().isUnauthorized());
         verifyNoInteractions(users);
     }
 
