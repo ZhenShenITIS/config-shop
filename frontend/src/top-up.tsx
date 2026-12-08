@@ -51,7 +51,7 @@ export function TopUpAction({ renewalAmount, onRenewalClose, onRenewalCreated, o
     {id && (uuid.test(id)
       ? <TopUpStatus key={id} id={id} dismiss={() => showStatus()} onConfirmed={onConfirmed} />
       : <Alert color="red">Номер платежа недействителен.</Alert>)}
-    <Button variant="light" onClick={() => setOpened(true)}>Пополнить</Button>
+    <Button onClick={() => setOpened(true)}>Пополнить</Button>
     <Modal opened={showForm} onClose={close} title="Пополнить баланс" centered>
       {showForm && <TopUpFormLoader suggestedAmount={renewalAmount} onCreated={payment => {
         if (forRenewal) onRenewalCreated(payment.id);

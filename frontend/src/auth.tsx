@@ -1,7 +1,7 @@
 import { Alert, Button, Paper, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { useQueryClient } from '@tanstack/react-query';
-import { Mail } from 'lucide-react';
+import { Mail, ShieldCheck } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -15,13 +15,22 @@ const validateEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value
 const validatePassword = (value: string) => value.length < 12 || new TextEncoder().encode(value).length > 72
   ? 'Введите пароль от 12 символов, до 72 байт.' : null;
 
-function AuthCard({ title, children }: { title: string; children: ReactNode }) {
-  return <Paper className="auth-card" withBorder radius="lg" component="section">
-    <Stack gap="lg">
-      <Title order={1} size="h2">{title}</Title>
-      {children}
-    </Stack>
-  </Paper>;
+export function AuthCard({ title, icon = <ShieldCheck size={26} />, children }: {
+  title: string;
+  icon?: ReactNode;
+  children: ReactNode;
+}) {
+  return <div className="auth-section">
+    <Paper className="auth-card" radius="lg" component="section">
+      <Stack gap="lg">
+        <div className="auth-heading">
+          <span className="tile-icon" aria-hidden="true">{icon}</span>
+          <Title order={1}>{title}</Title>
+        </div>
+        {children}
+      </Stack>
+    </Paper>
+  </div>;
 }
 
 export function ErrorAlert({ error }: { error: unknown }) {

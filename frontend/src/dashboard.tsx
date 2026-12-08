@@ -9,7 +9,7 @@ import {
   type Dashboard, type RenewalRequest,
 } from './api/generated/configShop';
 import { ApiError, setSession, withSessionLock } from './api/http';
-import { ErrorAlert } from './auth';
+import { AuthCard, ErrorAlert } from './auth';
 import { loadRenewalDrafts, RenewalDialog, storeRenewalDrafts, type RenewalDraft } from './renewal';
 import { TopUpAction } from './top-up';
 
@@ -31,13 +31,16 @@ async function copy(value: string, success: string) {
 export function DashboardPage() {
   const dashboard = useGetDashboard();
 
-  if (dashboard.isPending) return <Loader aria-label="Загружаем кабинет" />;
-  if (!dashboard.data) return <Stack align="flex-start">
-    <ErrorAlert error={dashboard.error} />
-    <Button variant="light" onClick={() => void dashboard.refetch()} loading={dashboard.isFetching}>Повторить</Button>
-  </Stack>;
-
-  return <DashboardView key={dashboard.data.accountId} account={dashboard.data} />;
+  return <div className="dashboard-section">
+    <div className="site-inner page-section">
+      {dashboard.isPending ? <Loader aria-label="Загружаем кабинет" />
+        : dashboard.data ? <DashboardView key={dashboard.data.accountId} account={dashboard.data} />
+          : <Stack align="flex-start">
+              <ErrorAlert error={dashboard.error} />
+              <Button variant="light" onClick={() => void dashboard.refetch()} loading={dashboard.isFetching}>Повторить</Button>
+            </Stack>}
+    </div>
+  </div>;
 }
 
 function DashboardView({ account }: { account: Dashboard }) {
@@ -126,7 +129,7 @@ function DashboardView({ account }: { account: Dashboard }) {
   return <Stack gap="xl">
     <Group justify="space-between" align="flex-end">
       <div>
-        <Title order={1}>Личный кабинет</Title>
+        <Title order={1} className="page-title">Личный <span>кабинет</span></Title>
         <Text c="dimmed" className="account-email">{account.email}</Text>
       </div>
       <Button variant="subtle" leftSection={<LogOut size={17} />} onClick={() => void signOut()} loading={leaving}>Выйти</Button>
@@ -134,7 +137,7 @@ function DashboardView({ account }: { account: Dashboard }) {
     <div className="dashboard-grid">
       <Paper className="dashboard-card balance-card" withBorder radius="lg">
         <span className="tile-icon"><Wallet size={20} /></span>
-        <Text mt="md" c="dimmed">Баланс</Text>
+        <Title order={2} size="h4" mt="md">Баланс</Title>
         <Text className="balance-value">{rubles.format(account.balance)}</Text>
         <TopUpAction renewalAmount={renewalTopUp?.amount} onRenewalClose={() => setRenewalTopUp(undefined)}
           onRenewalCreated={attachTopUp} onConfirmed={resumeAfterTopUp} />
@@ -144,7 +147,7 @@ function DashboardView({ account }: { account: Dashboard }) {
         <Title order={2} size="h4" mt="md">Telegram</Title>
         {account.telegramLinked
           ? <Badge color="teal" variant="light" mt="xs">Подключён</Badge>
-          : <Button component={Link} to="/link-telegram.html" variant="light" mt="sm">Привязать Telegram</Button>}
+          : <Button component={Link} to="/link-telegram.html" variant="outline" mt="sm">Привязать Telegram</Button>}
       </Paper>
     </div>
     <Paper className="dashboard-card subscriptions-card" withBorder radius="lg">
@@ -248,23 +251,20 @@ export function TelegramPage() {
     }
   }
 
-  return <Paper className="auth-card" radius="lg" withBorder component="section">
-    <Stack gap="lg">
-      <Title order={1} size="h2">Привязать Telegram</Title>
-      {linked ? <Alert color="teal">Telegram уже подключён к этому аккаунту.</Alert> : (
-        <>
-          <Text>В личном чате с ботом выберите «Подключить сайт» и введите код. Код действует 5 минут.</Text>
-          <ErrorAlert error={issue.error ?? dashboard.error} />
-          {code && <div className="link-code">
-            <output aria-label="Код привязки" aria-live="polite">{code}</output>
-            <Button variant="subtle" leftSection={<Copy size={16} />} onClick={() => void copy(code, 'Код скопирован')}>Скопировать</Button>
-          </div>}
-          {expiresAt === expiredCode && expiresAt && <Alert color="yellow">Срок кода истёк. Получите новый.</Alert>}
-          <Button onClick={() => issue.mutate()} loading={issue.isPending}>{code ? 'Получить новый код' : 'Получить код'}</Button>
-          <Button variant="light" onClick={() => void checkLink()} loading={checking}>Я ввёл код</Button>
-        </>
-      )}
-      <Link to="/dashboard">Вернуться в кабинет</Link>
-    </Stack>
-  </Paper>;
+  return <AuthCard title="Привязать Telegram" icon={<Send size={24} />}>
+    {linked ? <Alert color="teal">Telegram уже подключён к этому аккаунту.</Alert> : (
+      <>
+        <Text>В личном чате с ботом выберите «Подключить сайт» и введите код. Код действует 5 минут.</Text>
+        <ErrorAlert error={issue.error ?? dashboard.error} />
+        {code && <div className="link-code">
+          <output aria-label="Код привязки" aria-live="polite">{code}</output>
+          <Button variant="subtle" leftSection={<Copy size={16} />} onClick={() => void copy(code, 'Код скопирован')}>Скопировать</Button>
+        </div>}
+        {expiresAt === expiredCode && expiresAt && <Alert color="yellow">Срок кода истёк. Получите новый.</Alert>}
+        <Button onClick={() => issue.mutate()} loading={issue.isPending}>{code ? 'Получить новый код' : 'Получить код'}</Button>
+        <Button variant="light" onClick={() => void checkLink()} loading={checking}>Я ввёл код</Button>
+      </>
+    )}
+    <Link to="/dashboard">Вернуться в кабинет</Link>
+  </AuthCard>;
 }

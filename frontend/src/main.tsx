@@ -1,84 +1,66 @@
 import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
+import '@fontsource-variable/golos-text';
+import '@fontsource/lato/latin-400.css';
+import '@fontsource/lato/latin-700.css';
 import './styles.css';
 
-import { Alert, Button, Group, Loader, MantineProvider, createTheme } from '@mantine/core';
+import {
+  Alert, Button, Loader, MantineProvider, Modal, SegmentedControl, createTheme,
+} from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ArrowRight, ShieldCheck } from 'lucide-react';
-import { StrictMode, useEffect } from 'react';
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
 import { restoreSession, useSession } from './api/http';
 import { AuthPage, ConfirmPage, MailPage, ResetPage } from './auth';
 import { DashboardPage, TelegramPage } from './dashboard';
+import { Home, Layout } from './site';
 
 const theme = createTheme({
-  primaryColor: 'teal',
+  colors: {
+    sky: [
+      '#f2faff', '#e4f4fd', '#c4e8f8', '#9cd9f5', '#71c9ef',
+      '#47b4e7', '#249edc', '#1688c3', '#0b74aa', '#11567f',
+    ],
+  },
+  primaryColor: 'sky',
   primaryShade: 8,
-  fontFamily: 'system-ui, sans-serif',
-  headings: { fontFamily: 'system-ui, sans-serif' },
+  black: '#101314',
+  fontFamily: 'var(--crump-body)',
+  headings: { fontFamily: 'var(--crump-display)', fontWeight: '800' },
   defaultRadius: 'md',
+  components: {
+    Button: Button.extend({
+      defaultProps: { radius: 'xl' },
+      classNames: { root: 'crump-button' },
+    }),
+    Modal: Modal.extend({
+      defaultProps: { radius: 'lg', padding: 'xl' },
+      classNames: { title: 'dialog-title' },
+    }),
+    SegmentedControl: SegmentedControl.extend({
+      defaultProps: { color: 'sky.8', radius: 'xl', withItemsBorders: false },
+      classNames: { root: 'subscription-tabs' },
+    }),
+  },
 });
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 15_000 } },
 });
 
-function Layout() {
-  const session = useSession();
-  useEffect(() => { void restoreSession().catch(() => undefined); }, []);
-
-  return (
-    <>
-      <header className="site-header">
-        <div className="site-inner header-inner">
-          <Link className="wordmark" to="/">
-            <span className="brand-icon"><ShieldCheck size={20} /></span>
-            Crump
-          </Link>
-          <Button component={Link} to={session === 'authenticated' ? '/dashboard' : '/login'} variant="subtle">
-            {session === 'authenticated' ? 'Кабинет' : 'Войти'}
-          </Button>
-        </div>
-      </header>
-      <main className="site-inner site-main"><Outlet /></main>
-    </>
-  );
-}
-
-function Home() {
-  const signedIn = useSession() === 'authenticated';
-  return (
-    <section className="hero">
-      <div className="hero-copy">
-        <h1>Подключайтесь<br />через Crump</h1>
-        <p>Оформите пробную подписку и управляйте подключением в личном кабинете.</p>
-        <Group gap="sm">
-          <Button className="hero-button" size="md" component={Link}
-            to={signedIn ? '/dashboard' : '/register'} rightSection={<ArrowRight size={17} />}>
-            {signedIn ? 'Открыть кабинет' : 'Зарегистрироваться'}
-          </Button>
-          {!signedIn && <Link className="hero-link" to="/login">У меня есть аккаунт</Link>}
-        </Group>
-      </div>
-      <div className="hero-visual" aria-hidden="true">
-        <div className="hero-orbit orbit-outer" />
-        <div className="hero-orbit orbit-inner" />
-        <div className="hero-symbol"><ShieldCheck strokeWidth={1.2} /></div>
-      </div>
-    </section>
-  );
-}
-
 function RequireSession() {
   const session = useSession();
   const { pathname, search } = useLocation();
-  if (session === 'loading') return <Loader aria-label="Проверяем сеанс" />;
+  if (session === 'loading') return <div className="site-inner page-section"><Loader aria-label="Проверяем сеанс" /></div>;
   if (session === 'unavailable') {
-    return <Alert color="red" title="Не удалось проверить сеанс">
-      <Button variant="subtle" onClick={() => void restoreSession().catch(() => undefined)}>Повторить</Button>
-    </Alert>;
+    return <div className="site-inner page-section">
+      <Alert color="red" title="Не удалось проверить сеанс">
+        <Button variant="subtle" onClick={() => void restoreSession().catch(() => undefined)}>Повторить</Button>
+      </Alert>
+    </div>;
   }
   if (session === 'anonymous') {
     const login = new URLSearchParams();
@@ -91,7 +73,10 @@ function RequireSession() {
 }
 
 function NotFound() {
-  return <section><h1>Страница не найдена</h1><Link to="/">На главную</Link></section>;
+  return <section className="site-inner page-section">
+    <h1 className="page-title">Страница <span>не найдена</span></h1>
+    <Button component={Link} to="/" variant="outline" mt="lg">На главную</Button>
+  </section>;
 }
 
 createRoot(document.getElementById('root')!).render(
