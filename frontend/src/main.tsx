@@ -12,7 +12,6 @@ import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } fro
 import { restoreSession, useSession } from './api/http';
 import { AuthPage, ConfirmPage, MailPage, ResetPage } from './auth';
 import { DashboardPage, TelegramPage } from './dashboard';
-import { InfoPage } from './info';
 
 const theme = createTheme({
   primaryColor: 'teal',
@@ -38,12 +37,9 @@ function Layout() {
             <span className="brand-icon"><ShieldCheck size={20} /></span>
             Crump
           </Link>
-          <Group gap={0}>
-            <Button component={Link} to="/info" variant="subtle">Об услуге</Button>
-            <Button component={Link} to={session === 'authenticated' ? '/dashboard' : '/login'} variant="subtle">
-              {session === 'authenticated' ? 'Кабинет' : 'Войти'}
-            </Button>
-          </Group>
+          <Button component={Link} to={session === 'authenticated' ? '/dashboard' : '/login'} variant="subtle">
+            {session === 'authenticated' ? 'Кабинет' : 'Войти'}
+          </Button>
         </div>
       </header>
       <main className="site-inner site-main"><Outlet /></main>
@@ -107,7 +103,6 @@ createRoot(document.getElementById('root')!).render(
           <Routes>
             <Route element={<Layout />}>
               <Route index element={<Home />} />
-              <Route path="info" element={<InfoPage />} />
               <Route path="login" element={<AuthPage key="login" mode="login" />} />
               <Route path="register" element={<AuthPage key="register" mode="register" />} />
               <Route path="confirm-email" element={<ConfirmPage />} />

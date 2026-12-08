@@ -6,7 +6,6 @@ import tg.configshop.exceptions.subscription.SubscriptionNotFoundException;
 import tg.configshop.model.Subscription;
 
 import java.util.List;
-import java.util.stream.IntStream;
 
 @Component
 public class SubscriptionPricing {
@@ -92,18 +91,5 @@ public class SubscriptionPricing {
 
     public int getTrafficLimitPerDevice() {
         return TRAFFIC_LIMIT_PER_DEVICE;
-    }
-
-    public Catalog catalog() {
-        var rows = IntStream.rangeClosed(getMinDeviceCount(), getMaxDeviceCount())
-                .mapToObj(devices -> new Catalog.Row(devices, PERIODS.stream()
-                        .map(days -> getSubscriptionByDaysAndDevices(days, devices).getCost())
-                        .toList()))
-                .toList();
-        return new Catalog(PERIODS, rows);
-    }
-
-    public record Catalog(List<Integer> periods, List<Row> rows) {
-        public record Row(int devices, List<Long> prices) {}
     }
 }
