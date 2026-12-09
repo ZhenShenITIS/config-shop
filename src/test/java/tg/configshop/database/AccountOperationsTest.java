@@ -52,9 +52,12 @@ import tg.configshop.dto.PlategaCallback;
 import tg.configshop.dto.PromoActivation.AccessDays;
 import tg.configshop.dto.RenewalTerms;
 import tg.configshop.dto.TopUpView;
+import tg.configshop.dto.TrafficPurchase;
 import tg.configshop.dto.WithdrawalRequest;
 import tg.configshop.external_api.remnawave.RemnawaveClient;
 import tg.configshop.external_api.remnawave.dto.user.RemnawaveUserResponse;
+import tg.configshop.exceptions.traffic.TrafficPurchaseConflictException;
+import tg.configshop.exceptions.traffic.TrafficPackageNotFoundException;
 import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.events.PaymentConfirmedEvent;
 import tg.configshop.external_api.pay.*;
@@ -103,8 +106,10 @@ class AccountOperationsTest {
                 Map.entry("MIN_DEVICE_COUNT", 1), Map.entry("MAX_DEVICE_COUNT", 10), Map.entry("TRAFFIC_LIMIT_PER_DEVICE", 10),
                 Map.entry("BASE_PRICE_FOR_1_MONTH", 100), Map.entry("BASE_PRICE_FOR_3_MONTH", 300), Map.entry("BASE_PRICE_FOR_6_MONTH", 600), Map.entry("BASE_PRICE_FOR_12_MONTH", 1200),
                 Map.entry("EXTRA_PER_DEVICE_1_MONTH", 10), Map.entry("EXTRA_PER_DEVICE_3_MONTH", 30), Map.entry("EXTRA_PER_DEVICE_6_MONTH", 60), Map.entry("EXTRA_PER_DEVICE_12_MONTH", 120),
-                Map.entry("TRAFFIC_PACKAGE_10_PRICE", 10), Map.entry("TRAFFIC_PACKAGE_30_PRICE", 30), Map.entry("TRAFFIC_PACKAGE_50_PRICE", 50),
-                Map.entry("TRAFFIC_PACKAGE_100_PRICE", 100), Map.entry("TRAFFIC_PACKAGE_250_PRICE", 250), Map.entry("TRAFFIC_PACKAGE_500_PRICE", 500))));
+                Map.entry("TRAFFIC_PACKAGE_10_PRICE", 10), Map.entry("TRAFFIC_PACKAGE_30_PRICE", 47), Map.entry("TRAFFIC_PACKAGE_50_PRICE", 50),
+                Map.entry("TRAFFIC_PACKAGE_100_PRICE", 100), Map.entry("TRAFFIC_PACKAGE_250_PRICE", 250), Map.entry("TRAFFIC_PACKAGE_500_PRICE", 500),
+                Map.entry("remnawave.squads.whitelist-uuid", "whitelist"),
+                Map.entry("remnawave.squads.traffic-limit-uuid", "limited"))));
         context.register(Config.class);
         context.refresh();
         balance = bean(BalanceService.class);
@@ -1150,7 +1155,7 @@ class AccountOperationsTest {
         UUID id=bean(AccountService.class).createAccount(), foreign=buyer.getSubscription().getId();
         List<Runnable> attempts=List.of(
                 () -> bean(SubscriptionService.class).buySubscription(id,foreign,30,1),
-                () -> bean(TrafficPackageService.class).buyTraffic(id,foreign,10),
+                () -> bean(TrafficPackageService.class).buyTraffic(id, foreign, UUID.randomUUID(), 10, 10),
                 () -> bean(DevicePurchaseService.class).purchaseDevices(id,foreign,1),
                 () -> bean(DevicePurchaseService.class).preview(id,foreign,1),
                 () -> bean(DeviceService.class).getDevices(id,foreign),
@@ -1159,6 +1164,76 @@ class AccountOperationsTest {
         for(var attempt:attempts) assertThrows(IllegalArgumentException.class,attempt::run);
         verifyNoInteractions(bean(tg.configshop.external_api.remnawave.RemnawaveClient.class));
         assertEquals(0,bean(PurchaseRepository.class).count()); assertEquals(0,bean(BalanceLogRepository.class).count());
+    }
+
+    @Test void trafficPurchaseRetryDuringGrantReturnsTheSameDebitAndAppliesOnce() throws Exception {
+        var account = accountId(10);
+        var subscription = buyer.getSubscription();
+        var request = UUID.randomUUID();
+        var traffic = bean(TrafficPackageService.class);
+        var panel = bean(RemnawaveClient.class);
+        var granting = new CountDownLatch(1);
+        var proceed = new CountDownLatch(1);
+        credit(buyer, 100);
+        when(panel.getUser(subscription.remnawaveRef())).thenAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            granting.countDown();
+            assertTrue(proceed.await(5, TimeUnit.SECONDS));
+            return RemnawaveUserResponse.builder().trafficLimitBytes(1000L).build();
+        });
+
+        var catalog = traffic.getAvailableTrafficPackages();
+        assertEquals(List.of(10, 30, 50, 100, 250, 500), catalog.stream().map(TrafficPackage::getTrafficGb).toList());
+        assertEquals(47L, catalog.get(1).getCost());
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var first = executor.submit(() -> traffic.buyTraffic(account, subscription.getId(), request, 30, 47));
+            try {
+                assertTrue(granting.await(5, TimeUnit.SECONDS));
+                assertEquals(TrafficPurchase.Status.APPLYING,
+                        traffic.buyTraffic(account, subscription.getId(), request, 30, 47).status());
+            } finally {
+                proceed.countDown();
+            }
+            assertEquals(new TrafficPurchase(request, 30, 47, TrafficPurchase.Status.COMPLETED),
+                    first.get(5, TimeUnit.SECONDS));
+        }
+        assertEquals(TrafficPurchase.Status.COMPLETED,
+                traffic.buyTraffic(account, subscription.getId(), request, 30, 47).status());
+        assertThrows(TrafficPurchaseConflictException.class,
+                () -> traffic.buyTraffic(account, subscription.getId(), request, 10, 10));
+        assertEquals(53, balance.balance(account));
+        assertEquals(1, bean(PurchaseRepository.class).count());
+        verify(panel).resetUserTraffic(subscription.remnawaveRef());
+        verify(panel).updateTrafficLimitAndInternalSquads(subscription.remnawaveRef(),
+                1000L + 30L * 1024 * 1024 * 1024, List.of("whitelist"));
+    }
+
+    @Test void trafficPurchaseRejectsChangedPriceAndInsufficientBalanceThenRecordsAnUncertainGrant() {
+        var account = accountId(10);
+        var subscription = buyer.getSubscription();
+        var request = UUID.randomUUID();
+        var traffic = bean(TrafficPackageService.class);
+        var panel = bean(RemnawaveClient.class);
+        assertThrows(TrafficPackageNotFoundException.class,
+                () -> traffic.buyTraffic(account, subscription.getId(), request, 7, 35));
+        assertThrows(TrafficPurchaseConflictException.class,
+                () -> traffic.buyTraffic(account, subscription.getId(), request, 30, 46));
+        assertThrows(InsufficientBalanceException.class,
+                () -> traffic.buyTraffic(account, subscription.getId(), request, 30, 47));
+        assertEquals(0, bean(PurchaseRepository.class).count());
+        verifyNoInteractions(panel);
+
+        credit(buyer, 100);
+        when(panel.getUser(subscription.remnawaveRef())).thenReturn(
+                RemnawaveUserResponse.builder().trafficLimitBytes(1000L).build());
+        when(panel.updateTrafficLimitAndInternalSquads(eq(subscription.remnawaveRef()), anyLong(), anyList()))
+                .thenThrow(new ResourceAccessException("timeout after sending the update"));
+        var review = new TrafficPurchase(request, 30, 47, TrafficPurchase.Status.MANUAL_REVIEW);
+        assertEquals(review, traffic.buyTraffic(account, subscription.getId(), request, 30, 47));
+        assertEquals(review, traffic.buyTraffic(account, subscription.getId(), request, 30, 47));
+        assertEquals(53, balance.balance(account));
+        assertEquals(1, bean(PurchaseRepository.class).count());
+        verify(panel).resetUserTraffic(subscription.remnawaveRef());
     }
 
     @Test void trialCreationWithoutChannelIsIdempotentAndPreservesOtherAccounts() {
@@ -1202,7 +1277,7 @@ class AccountOperationsTest {
     @Import({BalanceServiceImpl.class, AccountService.class, SubscriptionAccessService.class, ReferralServiceImpl.class, PromoCodeServiceImpl.class,
             WithdrawalService.class, PaymentServiceImpl.class, PaymentPollingService.class, PaymentConfirmedListener.class, OperationsService.class,
             SubscriptionServiceImpl.class, SubscriptionPricing.class, TrafficPackageServiceImpl.class, DeviceService.class, DevicePurchaseService.class,
-            ExternalSubscriptionService.class, RegistrationServiceImpl.class, SubscriptionChangeService.class,
+            ExternalSubscriptionService.class, ExternalTrafficServiceImpl.class, RegistrationServiceImpl.class, SubscriptionChangeService.class,
             SubscriptionChangeWorker.class, AccountMergeService.class})
     static class Config {
         @Bean LocalContainerEntityManagerFactoryBean entityManagerFactory(DataSource ds) {

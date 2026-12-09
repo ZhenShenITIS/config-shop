@@ -14,10 +14,13 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import tg.configshop.constants.ButtonText;
 import tg.configshop.constants.CallbackName;
 import tg.configshop.constants.MessageText;
+import tg.configshop.dto.TrafficPurchase;
 import tg.configshop.exceptions.subscription.InsufficientBalanceException;
 import tg.configshop.exceptions.traffic.TrafficPackageNotFoundException;
 import tg.configshop.services.TrafficPackageService;
 import tg.configshop.telegram.callbacks.Callback;
+
+import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
@@ -56,8 +59,16 @@ public class ConfirmTrafficPurchaseCallback implements Callback {
         }
 
         try {
-            trafficPackageService.buyTraffic(userService.accountId(userId), userService.subscriptionId(userId), trafficGb);
-            sendSuccessMessage(telegramClient, chatId, messageId, trafficGb);
+            var purchase = trafficPackageService.buyTraffic(userService.accountId(userId),
+                    userService.subscriptionId(userId), UUID.randomUUID(), trafficGb,
+                    trafficPackageService.getTrafficPackageCostByGb(trafficGb));
+            if (purchase.status() == TrafficPurchase.Status.COMPLETED) {
+                sendSuccessMessage(telegramClient, chatId, messageId, trafficGb);
+            } else {
+                sendSupportMessage(telegramClient, chatId, messageId,
+                        "Баланс списан. Начисление трафика требует проверки. Номер покупки <code>"
+                                + purchase.id() + "</code>.");
+            }
         } catch (InsufficientBalanceException e) {
             sendInsufficientBalanceMessage(telegramClient, chatId, messageId);
         } catch (TrafficPackageNotFoundException e) {
@@ -105,6 +116,10 @@ public class ConfirmTrafficPurchaseCallback implements Callback {
     }
 
     private void sendUnknownError(TelegramClient client, Long chatId, Integer messageId) {
+        sendSupportMessage(client, chatId, messageId, MessageText.UNKNOWN_ERROR.getMessageText());
+    }
+
+    private void sendSupportMessage(TelegramClient client, Long chatId, Integer messageId, String text) {
         InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
                 .keyboardRow(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
@@ -120,7 +135,7 @@ public class ConfirmTrafficPurchaseCallback implements Callback {
                 ))
                 .build();
 
-        editMessage(client, chatId, messageId, MessageText.UNKNOWN_ERROR.getMessageText(), keyboard);
+        editMessage(client, chatId, messageId, text, keyboard);
     }
 
     private void editMessage(TelegramClient client, Long chatId, Integer messageId, String text, InlineKeyboardMarkup markup) {

@@ -219,6 +219,46 @@ paths:
         '200': { $ref: '#/components/responses/PromoActivation' }
         '404': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
+  /api/me/traffic-packages:
+    get:
+      operationId: getTrafficPackages
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Available traffic packages and their prices in rubles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [trafficGb, price]
+                  properties:
+                    trafficGb: { type: integer, format: int32, minimum: 1 }
+                    price: { type: integer, format: int64, minimum: 0 }
+        default: { $ref: '#/components/responses/Error' }
+  /api/me/subscriptions/{id}/traffic-purchases:
+    parameters:
+      - $ref: '#/components/parameters/SubscriptionId'
+    post:
+      operationId: purchaseTraffic
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrafficPurchaseRequest' }
+      responses:
+        '200':
+          description: The stored outcome or current state of the traffic purchase
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrafficPurchase' }
+        '400': { $ref: '#/components/responses/Error' }
+        '402': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
   /api/me/top-ups/options:
     get:
       operationId: getTopUpOptions
@@ -372,6 +412,33 @@ components:
         days: { type: integer, minimum: 1, nullable: true }
         operationId: { type: string, format: uuid, nullable: true }
         subscriptionId: { type: string, format: uuid, nullable: true }
+    TrafficPurchaseRequest:
+      type: object
+      required: [id, trafficGb, price]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Client-generated idempotency key scoped to the subscription. Reuse it to check the same attempt.
+        trafficGb:
+          type: integer
+          format: int32
+          minimum: 1
+          description: The size of an available traffic package.
+        price:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The total price in rubles confirmed by the customer.
+    TrafficPurchase:
+      type: object
+      required: [id, trafficGb, price, status]
+      properties:
+        id: { type: string, format: uuid }
+        trafficGb: { type: integer, format: int32, minimum: 1 }
+        price: { type: integer, format: int64, minimum: 0 }
+        status: { type: string, enum: [APPLYING, COMPLETED, MANUAL_REVIEW] }
+        supportUrl: { type: string, format: uri, nullable: true }
     TopUpRequest:
       type: object
       required: [id, amount, paymentMethod]

@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.UUID;
 import java.math.BigDecimal;
 import tg.configshop.constants.PurchaseType;
+import tg.configshop.dto.TrafficPurchase;
 
 @Entity
 @Getter
@@ -48,5 +49,8 @@ public class Purchase {
     private Integer subDevices;
     private Integer deviceCount;
     private Integer trafficGb;
+    private UUID trafficRequestId;
+    @Enumerated(EnumType.STRING)
+    private TrafficPurchase.Status trafficStatus;
 
 }

@@ -1,10 +1,11 @@
 package tg.configshop.services;
 
-import tg.configshop.exceptions.subscription.InsufficientBalanceException;
+import tg.configshop.dto.TrafficPurchase;
 import tg.configshop.exceptions.traffic.TrafficPackageNotFoundException;
 import tg.configshop.model.TrafficPackage;
 
 import java.util.List;
+import java.util.UUID;
 
 public interface TrafficPackageService {
     List<Integer> getAvailableTrafficPackageSizes();
@@ -15,5 +16,5 @@ public interface TrafficPackageService {
 
     TrafficPackage getTrafficPackageByGb(int trafficGb) throws TrafficPackageNotFoundException;
 
-    void buyTraffic(java.util.UUID accountId, java.util.UUID subscriptionId, int trafficGb) throws InsufficientBalanceException, TrafficPackageNotFoundException;
+    TrafficPurchase buyTraffic(UUID accountId, UUID subscriptionId, UUID requestId, int trafficGb, long expectedPrice);
 }

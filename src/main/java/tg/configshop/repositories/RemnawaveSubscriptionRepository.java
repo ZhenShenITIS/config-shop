@@ -9,6 +9,8 @@ public interface RemnawaveSubscriptionRepository extends JpaRepository<Remnawave
     List<RemnawaveSubscription> findByAccount_IdOrderByCreatedAtAscIdAsc(UUID accountId);
     boolean existsByAccount_Id(UUID accountId);
     Optional<RemnawaveSubscription> findByIdAndAccount_Id(UUID subscriptionId, UUID accountId);
+    Optional<RemnawaveSubscription> findByRemnawaveId(Long remnawaveId);
+    Optional<RemnawaveSubscription> findByRemnawaveUuid(String remnawaveUuid);
     List<RemnawaveSubscription> findAllByRemnawaveIdIsNullOrderByIdAsc();
     long countByRemnawaveIdIsNull();
     @Lock(LockModeType.PESSIMISTIC_WRITE)

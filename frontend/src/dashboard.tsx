@@ -13,6 +13,7 @@ import { AuthCard, ErrorAlert } from './auth';
 import { loadRenewalDrafts, RenewalDialog, storeRenewalDrafts, type RenewalDraft } from './renewal';
 import { PromoCodeAction } from './promo-code';
 import { TopUpAction } from './top-up';
+import { TrafficPurchaseAction } from './traffic-purchase';
 
 const rubles = new Intl.NumberFormat('ru-RU', {
   style: 'currency', currency: 'RUB', maximumFractionDigits: 0,
@@ -169,7 +170,7 @@ function DashboardView({ account }: { account: Dashboard }) {
           data={account.subscriptions.map(({ id }, index) => ({ value: id, label: 'Подписка ' + (index + 1) }))}
         />}
         {subscription
-          ? <SubscriptionView key={subscription.id} id={subscription.id}
+          ? <SubscriptionView key={subscription.id} id={subscription.id} accountId={account.accountId} balance={account.balance}
               hasRenewal={Boolean(drafts[subscription.id]?.attempt)} renew={() => openRenewal(subscription.id)} />
           : <Text c="dimmed">У вас пока нет подписок.</Text>}
         <PromoCodeAction subscriptionId={subscription?.id} />
@@ -184,7 +185,13 @@ function DashboardView({ account }: { account: Dashboard }) {
   </Stack>;
 }
 
-function SubscriptionView({ id, hasRenewal, renew }: { id: string; hasRenewal: boolean; renew: () => void }) {
+function SubscriptionView({ id, accountId, balance, hasRenewal, renew }: {
+  id: string;
+  accountId: string;
+  balance: number;
+  hasRenewal: boolean;
+  renew: () => void;
+}) {
   const subscription = useGetSubscription(id);
   const renewButton = <Button variant="light" onClick={renew}>
     {hasRenewal ? 'Проверить продление' : 'Продлить'}
@@ -192,8 +199,11 @@ function SubscriptionView({ id, hasRenewal, renew }: { id: string; hasRenewal: b
   if (subscription.isPending) return <Loader aria-label="Загружаем подписку" size="sm" />;
   if (!subscription.data) return <Stack align="flex-start">
     <ErrorAlert error={subscription.error} />
-    <Button variant="light" onClick={() => void subscription.refetch()} loading={subscription.isFetching}>Повторить</Button>
-    {hasRenewal && renewButton}
+    <Group>
+      <Button variant="light" onClick={() => void subscription.refetch()} loading={subscription.isFetching}>Повторить</Button>
+      {hasRenewal && renewButton}
+      <TrafficPurchaseAction id={id} accountId={accountId} balance={balance} canStart={false} />
+    </Group>
   </Stack>;
 
   const { active, expiresAt, usedTrafficGb, trafficLimitGb, connectionUrl } = subscription.data;
@@ -214,7 +224,7 @@ function SubscriptionView({ id, hasRenewal, renew }: { id: string; hasRenewal: b
           aria-label="Использовано трафика" />}
       </div>
     </div>
-    <Group>{renewButton}</Group>
+    <Group>{renewButton}<TrafficPurchaseAction id={id} accountId={accountId} balance={balance} /></Group>
     {link ? (
       <div className="connection-panel">
         <Stack gap="sm">

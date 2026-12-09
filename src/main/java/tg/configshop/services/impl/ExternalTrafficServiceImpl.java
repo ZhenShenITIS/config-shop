@@ -22,12 +22,15 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import java.util.stream.IntStream;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ExternalTrafficServiceImpl implements ExternalTrafficService {
     private static final long BYTES_IN_GIGABYTE = 1024L * 1024 * 1024;
+    private final Object[] trafficLocks = IntStream.range(0, 64).mapToObj(index -> new Object()).toArray();
 
     private final RemnawaveSubscriptionRepository subscriptionRepository;
     private final RemnawaveClient remnawaveClient;
@@ -43,40 +46,46 @@ public class ExternalTrafficServiceImpl implements ExternalTrafficService {
     private long limitGraceBytes;
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void handleLimitedWebhook(RemnawaveLimitedWebhookEvent event) {
-        RemnawaveSubscription subscription = getWebhookUserWithLock(event.user());
-        RemnawaveUserRef remoteUser = subscription.remnawaveRef();
-
         Long trafficLimitBytes = event.trafficLimitBytes();
         if (trafficLimitBytes == null || trafficLimitBytes == 0) {
-            log.info("Skip Remnawave limited webhook for user {}: traffic limit is {}", remoteUser, trafficLimitBytes);
+            return;
+        }
+        if (event.usedTrafficBytes() == null || event.usedTrafficBytes() < trafficLimitBytes) {
             return;
         }
 
-        long usedTrafficBytes = event.usedTrafficBytes() == null ? 0L : event.usedTrafficBytes();
-        if (usedTrafficBytes < trafficLimitBytes) {
-            log.info("Skip Remnawave limited webhook for user {}: used traffic {} is below limit {}",
-                    remoteUser, usedTrafficBytes, trafficLimitBytes);
-            return;
+        RemnawaveSubscription subscription = getWebhookUser(event.user());
+        RemnawaveUserRef remoteUser = subscription.remnawaveRef();
+        synchronized (trafficLock(subscription.getId())) {
+            var current = remnawaveClient.getUser(remoteUser);
+            long usedTrafficBytes = getUsedTrafficBytes(current);
+            // A purchase may have reset usage or advanced the limit since Remnawave sent the event.
+            if (!trafficLimitBytes.equals(current.trafficLimitBytes()) || usedTrafficBytes < trafficLimitBytes) {
+                log.info("Skip stale Remnawave limited webhook for subscription {}", subscription.getId());
+                return;
+            }
+
+            var activeInternalSquads = replaceSquad(getActiveInternalSquadUuids(current),
+                    whitelistSquadUuid, trafficLimitSquadUuid);
+            long newTrafficLimitBytes = usedTrafficBytes + limitGraceBytes;
+            remnawaveClient.updateTrafficLimitAndInternalSquads(remoteUser, newTrafficLimitBytes, activeInternalSquads);
+            log.info("Handled Remnawave limited webhook for local user {} / remote user {}: limit {} -> {}, squads {}",
+                    subscription.getId(), remoteUser, trafficLimitBytes, newTrafficLimitBytes, activeInternalSquads);
         }
-
-        List<String> activeInternalSquads = replaceSquad(
-                event.activeInternalSquadUuids() == null ? List.of() : event.activeInternalSquadUuids(),
-                whitelistSquadUuid,
-                trafficLimitSquadUuid
-        );
-        long newTrafficLimitBytes = usedTrafficBytes + limitGraceBytes;
-
-        remnawaveClient.updateTrafficLimitAndInternalSquads(remoteUser, newTrafficLimitBytes, activeInternalSquads);
-        log.info("Handled Remnawave limited webhook for local user {} / remote user {}: limit {} -> {}, squads {}",
-                subscription.getId(), remoteUser, trafficLimitBytes, newTrafficLimitBytes, activeInternalSquads);
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void applyTrafficPurchase(RemnawaveUserRef user, int trafficGb) {
-        RemnawaveSubscription subscription = getSubscriptionWithLock(user);
+        RemnawaveSubscription subscription = getSubscription(user);
+        synchronized (trafficLock(subscription.getId())) {
+            addTraffic(subscription, trafficGb);
+        }
+    }
+
+    private void addTraffic(RemnawaveSubscription subscription, int trafficGb) {
         RemnawaveUserRef remoteUser = subscription.remnawaveRef();
         RemnawaveUserResponse remnawaveUser = remnawaveClient.getUser(remoteUser);
 
@@ -105,22 +114,26 @@ public class ExternalTrafficServiceImpl implements ExternalTrafficService {
                 subscription.getId(), remoteUser, currentLimit, usedTrafficBytes, trafficGb, newTrafficLimitBytes, activeInternalSquads);
     }
 
-    private RemnawaveSubscription getSubscriptionWithLock(RemnawaveUserRef user) {
+    private Object trafficLock(UUID subscriptionId) {
+        return trafficLocks[Math.floorMod(subscriptionId.hashCode(), trafficLocks.length)];
+    }
+
+    private RemnawaveSubscription getSubscription(RemnawaveUserRef user) {
         RemnawaveUserRef selected = apiVersion.select(user);
         RemnawaveSubscription subscription = (apiVersion.isV2()
-                ? subscriptionRepository.findByRemnawaveUuidWithLock(selected.uuid())
-                : subscriptionRepository.findByRemnawaveIdWithLock(selected.id()))
+                ? subscriptionRepository.findByRemnawaveUuid(selected.uuid())
+                : subscriptionRepository.findByRemnawaveId(selected.id()))
                 .orElseThrow(() -> new IllegalStateException("User not found by Remnawave reference: " + user));
         validateUserReference(user, subscription);
         return subscription;
     }
 
-    private RemnawaveSubscription getWebhookUserWithLock(RemnawaveUserRef user) {
+    private RemnawaveSubscription getWebhookUser(RemnawaveUserRef user) {
         Optional<RemnawaveSubscription> found = user.id() == null
                 ? Optional.empty()
-                : subscriptionRepository.findByRemnawaveIdWithLock(user.id());
+                : subscriptionRepository.findByRemnawaveId(user.id());
         if (found.isEmpty() && user.uuid() != null && !user.uuid().isBlank()) {
-            found = subscriptionRepository.findByRemnawaveUuidWithLock(user.uuid());
+            found = subscriptionRepository.findByRemnawaveUuid(user.uuid());
         }
         RemnawaveSubscription subscription = found.orElseThrow(
                 () -> new IllegalStateException("Webhook user not found: " + user));

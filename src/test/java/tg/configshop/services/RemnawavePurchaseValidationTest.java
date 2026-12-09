@@ -1,29 +1,36 @@
 package tg.configshop.services;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.PlatformTransactionManager;
 import tg.configshop.repositories.AccountRepository;
+import tg.configshop.repositories.PurchaseRepository;
 import tg.configshop.repositories.SubscriptionChangeRepository;
 import tg.configshop.external_api.remnawave.*;
 import tg.configshop.external_api.remnawave.config.RemnawaveApiVersion;
 import tg.configshop.model.*;
 import tg.configshop.quartz.services.SchedulerService;
 import java.util.UUID;
+import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 class RemnawavePurchaseValidationTest {
     private final SubscriptionAccessService subscriptions = mock(SubscriptionAccessService.class);
     private final BalanceService balance = mock(BalanceService.class);
-    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final UUID accountId = UUID.randomUUID(), subscriptionId = UUID.randomUUID();
     @ParameterizedTest @ValueSource(ints = {2,3})
     void trafficChecksReferenceBeforeCharging(int version) {
         var invalid = RemnawaveSubscription.builder().account(Account.builder().id(accountId).build()).id(subscriptionId).build();
         when(subscriptions.requireOwned(accountId, subscriptionId)).thenReturn(invalid);
-        var service = new tg.configshop.services.impl.TrafficPackageServiceImpl(balance, subscriptions, events, new RemnawaveApiVersion(version));
-        assertThrows(IllegalArgumentException.class, () -> service.buyTraffic(accountId, subscriptionId, 10));
-        verifyNoInteractions(balance, events);
+        var accounts = mock(AccountRepository.class);
+        when(accounts.findByIdWithLock(accountId)).thenReturn(Optional.of(invalid.getAccount()));
+        var transactions = mock(PlatformTransactionManager.class);
+        when(transactions.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
+        var externalTraffic = mock(ExternalTrafficService.class);
+        var service = new tg.configshop.services.impl.TrafficPackageServiceImpl(balance, subscriptions, accounts,
+                mock(PurchaseRepository.class), externalTraffic, new RemnawaveApiVersion(version), transactions);
+        assertThrows(IllegalArgumentException.class, () -> service.buyTraffic(accountId, subscriptionId, UUID.randomUUID(), 10, 0));
+        verifyNoInteractions(balance, externalTraffic);
     }
     @ParameterizedTest @ValueSource(ints = {2,3})
     void devicesCheckReferenceBeforeCharging(int version) {

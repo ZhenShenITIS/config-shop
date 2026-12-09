@@ -4,8 +4,11 @@ import org.springframework.data.domain.*;
 import org.springframework.data.jpa.repository.*;
 import tg.configshop.dto.OperationView;
 import tg.configshop.model.Purchase;
+import java.util.Optional;
 import java.util.UUID;
 public interface PurchaseRepository extends JpaRepository<Purchase, UUID> {
+    Optional<Purchase> findByRemnawaveSubscription_IdAndTrafficRequestId(UUID subscriptionId, UUID requestId);
+
     @Query(value = """
         SELECT l.id AS id, l.amount AS amount, l.type AS ledgerType, l.created_at AS date,
           CASE WHEN l.purchase_id IS NOT NULL THEN 'PURCHASE'

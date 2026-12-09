@@ -36,10 +36,15 @@ import tg.configshop.dto.PromoActivation.AccessDays;
 import tg.configshop.dto.RenewalOperation;
 import tg.configshop.dto.RenewalTerms;
 import tg.configshop.dto.TopUpView;
+import tg.configshop.dto.TrafficPurchase;
 import tg.configshop.exceptions.AccountNotFoundException;
+import tg.configshop.exceptions.subscription.InsufficientBalanceException;
+import tg.configshop.exceptions.subscription.SubscriptionAccessException;
+import tg.configshop.exceptions.traffic.TrafficPackageNotFoundException;
 import tg.configshop.external_api.remnawave.webhook.InvalidRemnawaveWebhookSignatureException;
 import tg.configshop.external_api.remnawave.webhook.RemnawaveWebhookController;
 import tg.configshop.external_api.remnawave.webhook.RemnawaveWebhookVerificationService;
+import tg.configshop.model.TrafficPackage;
 import tg.configshop.model.WebUser;
 import tg.configshop.repositories.WebUserRepository;
 import tg.configshop.services.ExternalTrafficService;
@@ -50,6 +55,7 @@ import tg.configshop.services.PromoCodeService;
 import tg.configshop.services.YooKassaNotificationService;
 import org.springframework.web.client.ResourceAccessException;
 import tg.configshop.services.SubscriptionChangeService;
+import tg.configshop.services.TrafficPackageService;
 import tg.configshop.telegram.bot.WebhookBot;
 import tg.configshop.telegram.bot.WebhookController;
 import tg.configshop.telegram.config.TelegramWebhookSecret;
@@ -84,7 +90,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({WebSecurityConfig.class, WebJwtAuthenticationConverter.class, RemnawaveWebhookController.class,
         WebhookController.class, TelegramWebhookSecret.class, WebSecurityTest.TestRoutes.class,
         PlategaWebhookController.class, YooKassaWebhookController.class, WebTopUpController.class,
-        WebRenewalController.class, WebOperationsController.class, WebPromoCodeController.class, WebAuthExceptionHandler.class})
+        WebRenewalController.class, WebOperationsController.class, WebPromoCodeController.class,
+        WebTrafficPurchaseController.class, WebAuthExceptionHandler.class})
 @ActiveProfiles("dev")
 class WebSecurityTest {
     static final String SECRET_BASE64 = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZg==";
@@ -105,6 +112,7 @@ class WebSecurityTest {
     @MockitoBean SubscriptionChangeService renewals;
     @MockitoBean OperationsService operations;
     @MockitoBean PromoCodeService promoCodes;
+    @MockitoBean TrafficPackageService trafficPurchases;
 
     @BeforeEach
     void user() {
@@ -213,6 +221,52 @@ class WebSecurityTest {
         mvc.perform(get(path + "/" + operation).header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPLIED"))
                 .andExpect(jsonPath("$.days").value(7));
+    }
+
+    @Test
+    void trafficPurchaseRequiresBearerAndPassesExactTermsForTheAuthenticatedAccount() throws Exception {
+        var subscription = UUID.randomUUID();
+        var request = UUID.randomUUID();
+        var path = "/api/me/subscriptions/" + subscription + "/traffic-purchases";
+        var catalog = "/api/me/traffic-packages";
+        var auth = "Bearer " + sign(validClaims().build());
+        var template = """
+                {"id":"%s","trafficGb":%s,"price":47}
+                """;
+        var body = template.formatted(request, 30);
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get(catalog)).andExpect(status().isUnauthorized());
+        for (var invalidAmount : List.of("7.5", "2147483648", "null")) {
+            mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, auth)
+                            .contentType(MediaType.APPLICATION_JSON).content(template.formatted(request, invalidAmount)))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(trafficPurchases);
+
+        when(trafficPurchases.getAvailableTrafficPackages())
+                .thenReturn(List.of(TrafficPackage.builder().trafficGb(30).cost(47L).build()));
+        mvc.perform(get(catalog).header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].trafficGb").value(30))
+                .andExpect(jsonPath("$[0].price").value(47));
+
+        when(trafficPurchases.buyTraffic(ACCOUNT_ID, subscription, request, 30, 47))
+                .thenReturn(new TrafficPurchase(request, 30, 47, TrafficPurchase.Status.COMPLETED))
+                .thenThrow(new InsufficientBalanceException())
+                .thenThrow(new SubscriptionAccessException());
+        when(trafficPurchases.buyTraffic(ACCOUNT_ID, subscription, request, 7, 47))
+                .thenThrow(new TrafficPackageNotFoundException());
+        mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, auth).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(request.toString()))
+                .andExpect(jsonPath("$.status").value("COMPLETED")).andExpect(jsonPath("$.trafficGb").value(30))
+                .andExpect(jsonPath("$.price").value(47));
+        mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, auth).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isPaymentRequired()).andExpect(jsonPath("$.error").value("insufficient_balance"));
+        mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, auth).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("subscription_not_found"));
+        mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, auth).contentType(MediaType.APPLICATION_JSON)
+                        .content(template.formatted(request, 7)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("traffic_package_not_found"));
     }
 
     @Test
