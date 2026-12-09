@@ -15,6 +15,18 @@ public interface AccountRepository extends JpaRepository<Account, UUID> {
     @Query("select a.trafficPackageRate from Account a where a.id = :id")
     BigDecimal trafficPackageRate(UUID id);
 
+    @Query("select u.accountId from WebUser u where lower(u.email) = lower(:email)")
+    Optional<UUID> findIdByEmail(String email);
+
+    @Query("select u.account.id from BotUser u where u.telegramId = :telegramId")
+    Optional<UUID> findIdByTelegramId(long telegramId);
+
+    @Query("select u.email from WebUser u where u.accountId = :id")
+    Optional<String> findEmailByAccountId(UUID id);
+
+    @Query("select u.telegramId from BotUser u where u.account.id = :id order by u.telegramId")
+    List<Long> findTelegramIdsByAccountId(UUID id);
+
     @Query(value = """
             SELECT EXISTS (SELECT 1 FROM bot_users WHERE account_id = :accountId)
                AND EXISTS (SELECT 1 FROM web_users WHERE account_id = :accountId)

@@ -175,7 +175,8 @@ public class PromoCodeServiceImpl implements PromoCodeService {
     }
 
     private void checkUseLimit(PromoCode promoCode) {
-        if (promoCode.getMaxUses() != null && promoCode.getCurrentUses() >= promoCode.getMaxUses()) {
+        if (!promoCode.isEnabled() || (promoCode.getExpiresAt() != null && !promoCode.getExpiresAt().isAfter(Instant.now()))
+                || (promoCode.getMaxUses() != null && promoCode.getCurrentUses() >= promoCode.getMaxUses())) {
             throw new PromoCodeEndedException();
         }
     }

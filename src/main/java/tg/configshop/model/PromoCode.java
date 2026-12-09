@@ -32,6 +32,9 @@ public class PromoCode {
     private Long amount;
     private Integer accessDays;
     private Integer maxUses;
+    private Instant expiresAt;
+    @Builder.Default
+    private boolean enabled = true;
     @Builder.Default
     private Integer currentUses = 0;
     @Builder.Default

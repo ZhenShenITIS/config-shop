@@ -37,6 +37,26 @@ function detail(operation: OperationHistoryItem) {
   }
 }
 
+export function OperationRows({ items }: { items: OperationHistoryItem[] }) {
+  return <ul className="history-list" role="list">
+    {items.map(operation => {
+      const description = detail(operation);
+      return <li key={operation.id} className="history-row">
+        <div>
+          <Text fw={700}>{labels[operation.type]}</Text>
+          <Text size="sm" c="dimmed">
+            <time dateTime={operation.createdAt}>{date.format(new Date(operation.createdAt))}</time>
+            {description && <> · {description}</>}
+          </Text>
+        </div>
+        <Text fw={700} className="history-amount" c={operation.amount > 0 ? 'teal.9' : undefined}>
+          {money.format(operation.amount)}
+        </Text>
+      </li>;
+    })}
+  </ul>;
+}
+
 export function HistoryPage() {
   const [page, setPage] = useState(0);
   const history = useGetOperations({ page }, { query: { staleTime: 0 } });
@@ -55,23 +75,7 @@ export function HistoryPage() {
               <ErrorAlert error={history.error} />
               <Button variant="light" onClick={() => void history.refetch()} loading={history.isFetching}>Повторить</Button>
             </Stack>
-            : result?.items.length ? <ul className="history-list" role="list">
-              {result.items.map(operation => {
-                const description = detail(operation);
-                return <li key={operation.id} className="history-row">
-                  <div>
-                    <Text fw={700}>{labels[operation.type]}</Text>
-                    <Text size="sm" c="dimmed">
-                      <time dateTime={operation.createdAt}>{date.format(new Date(operation.createdAt))}</time>
-                      {description && <> · {description}</>}
-                    </Text>
-                  </div>
-                  <Text fw={700} className="history-amount" c={operation.amount > 0 ? 'teal.9' : undefined}>
-                    {money.format(operation.amount)}
-                  </Text>
-                </li>;
-              })}
-            </ul>
+            : result?.items.length ? <OperationRows items={result.items} />
             : <Text c="dimmed">{page === 0 ? 'У вас пока нет операций.' : 'На этой странице нет операций.'}</Text>}
           {(page > 0 || (result?.totalPages ?? 0) > 1) &&
             <Group component="nav" aria-label="Страницы истории" justify="space-between" gap="xs">

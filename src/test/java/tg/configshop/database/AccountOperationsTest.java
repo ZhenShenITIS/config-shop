@@ -706,6 +706,50 @@ class AccountOperationsTest {
         assertEquals(1, bean(PromoCodeUseRepository.class).count());
         assertEquals(1, bean(PromoCodeRepository.class).findByCode("PROMO").orElseThrow().getCurrentUses());
     }
+
+    @Test void adminFindsAccountAndRecordsOneAdjustmentWithPersonalDiscounts() {
+        UUID account = accountId(10);
+        bean(WebUserRepository.class).saveAndFlush(WebUser.builder().accountId(account)
+                .email("buyer@example.com").passwordHash("test").build());
+        var admin = bean(AdminAccountService.class);
+        assertEquals(account, admin.find("BUYER@example.com").id());
+        assertEquals(account, admin.find("10").id());
+        assertEquals(account, admin.find(account.toString()).id());
+        assertEquals(100, admin.adjustBalance(account, 100, 0).balance());
+        assertEquals(60, admin.adjustBalance(account, -40, 100).balance());
+        assertThrows(AdminAccountService.BalanceChangedException.class, () -> admin.adjustBalance(account, -40, 100));
+        var topUps = bean(TopUpRepository.class).findAll();
+        assertEquals(2, topUps.size());
+        assertTrue(topUps.stream().allMatch(item -> item.getTopUpSource() == TopUpSource.ADMIN && item.getReason() == null));
+        admin.setDiscounts(account, new BigDecimal("15"), new BigDecimal("12.3456"));
+        var pricing = bean(AccountRepository.class);
+        assertEquals(0, new BigDecimal("0.85").compareTo(pricing.subscriptionPriceRate(account)));
+        assertEquals(0, new BigDecimal("0.876544").compareTo(pricing.trafficPackageRate(account)));
+    }
+
+    @Test void adminPromosCanBeDisabledAndOnlyNewActivationsExpire() {
+        UUID account = accountId(10);
+        UUID other = user(20).getAccount().getId();
+        var admin = bean(AdminPromoCodeService.class);
+        var promos = bean(PromoCodeService.class);
+        var regular = admin.create("credit", 25L, null, 2, null);
+        assertEquals("CREDIT", regular.code());
+        promos.activateRegularPromoCode("credit", account, null);
+        assertEquals(account, admin.uses(regular.id(), 0).getContent().getFirst().accountId());
+        admin.setEnabled(regular.id(), false);
+        assertThrows(PromoCodeEndedException.class, () -> promos.activateRegularPromoCode("credit", other, null));
+        assertEquals(25, balance.balance(account));
+        assertEquals(0, balance.balance(other));
+
+        var days = admin.create("DAYS07", null, 7, null, Instant.now().plusSeconds(3600));
+        var subscriptionId = buyer.getSubscription().getId();
+        var first = promos.activateRegularPromoCode(days.code(), account, subscriptionId);
+        jdbc.update("update promo_codes set expires_at = now() - interval '1 minute' where id = ?", days.id());
+        assertEquals(first, promos.activateRegularPromoCode(days.code(), account, subscriptionId));
+        assertThrows(PromoCodeEndedException.class,
+                () -> promos.activateRegularPromoCode(days.code(), other, bean(SubscriptionAccessService.class).list(other).getFirst().id()));
+        assertEquals(2, admin.list(0).getTotalElements());
+    }
     @ParameterizedTest @ValueSource(booleans = {true, false})
     void accessDaysExtendOnlySelectedSubscriptionAndRecoverAfterTimeout(boolean expired) {
         UUID owner = accountId(10);
@@ -1296,7 +1340,7 @@ class AccountOperationsTest {
             WithdrawalService.class, PaymentServiceImpl.class, PaymentPollingService.class, PaymentConfirmedListener.class, OperationsService.class,
             SubscriptionServiceImpl.class, SubscriptionPricing.class, TrafficPackageServiceImpl.class, DeviceService.class, DevicePurchaseService.class,
             ExternalSubscriptionService.class, ExternalTrafficServiceImpl.class, RegistrationServiceImpl.class, SubscriptionChangeService.class,
-            SubscriptionChangeWorker.class, AccountMergeService.class})
+            SubscriptionChangeWorker.class, AccountMergeService.class, AdminAccountService.class, AdminPromoCodeService.class})
     static class Config {
         @Bean LocalContainerEntityManagerFactoryBean entityManagerFactory(DataSource ds) {
             var factory = new LocalContainerEntityManagerFactoryBean(); factory.setDataSource(ds);

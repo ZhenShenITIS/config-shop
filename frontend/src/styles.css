@@ -275,6 +275,18 @@ form .crump-button[type="submit"] { min-height: 44px; }
 .history-row { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 14px 0; }
 .history-row + .history-row { border-top: 1px solid var(--crump-rule); }
 .history-amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.admin-identifier, .admin-account-link { overflow-wrap: anywhere; }
+.admin-promo-row { flex-wrap: wrap; }
+.admin-account-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--crump-link);
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
 
 .subscription-tabs { align-self: flex-start; max-width: 100%; overflow-x: auto; background: var(--crump-soft); }
 .subscription-tabs .mantine-SegmentedControl-label { white-space: nowrap; }

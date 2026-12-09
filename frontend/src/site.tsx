@@ -2,6 +2,7 @@ import { ActionIcon, Button, Menu } from '@mantine/core';
 import { ArrowRight, CalendarClock, Menu as MenuIcon, Send, Smartphone } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { useGetMe } from './api/generated/configShop';
 import { restoreSession, useSession } from './api/http';
 import logoUrl from './assets/logo-snowflake.svg?no-inline';
 
@@ -32,7 +33,10 @@ function Wordmark() {
 
 export function Layout() {
   const signedIn = useSession() === 'authenticated';
-  const { pathname, hash } = useLocation();
+  const { pathname, hash, search } = useLocation();
+  const profile = useGetMe({ query: { enabled: signedIn } });
+  const admin = signedIn && profile.isSuccess && profile.data.admin;
+  const inAdmin = pathname === '/dashboard' && new URLSearchParams(search).get('view') === 'admin';
 
   useEffect(() => { void restoreSession().catch(() => undefined); }, []);
   useEffect(() => {
@@ -50,6 +54,9 @@ export function Layout() {
             aria-current={pathname === '/' && hash === '#features' ? 'location' : undefined}>
             Возможности
           </Link>
+          {admin && <Link className="nav-link" to="/dashboard?view=admin" aria-current={inAdmin ? 'page' : undefined}>
+            Админка
+          </Link>}
         </nav>
         <div className="header-actions">
           {!signedIn && <NavLink className="nav-link" to="/login">Войти</NavLink>}
@@ -60,6 +67,8 @@ export function Layout() {
               </Menu.Target>
               <Menu.Dropdown>
                 <Menu.Item component={Link} to="/#features">Возможности</Menu.Item>
+                {admin && <Menu.Item component={Link} to="/dashboard?view=admin"
+                  aria-current={inAdmin ? 'page' : undefined}>Админка</Menu.Item>}
                 {!signedIn && <Menu.Item component={Link} to="/login">Войти</Menu.Item>}
               </Menu.Dropdown>
             </Menu>

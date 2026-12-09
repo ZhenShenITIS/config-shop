@@ -10,7 +10,7 @@ import {
 } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
 import { restoreSession, useSession } from './api/http';
@@ -52,6 +52,8 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 15_000 } },
 });
 
+const AdminPage = lazy(() => import('./admin').then(module => ({ default: module.AdminPage })));
+
 function RequireSession() {
   const session = useSession();
   const { pathname, search } = useLocation();
@@ -66,11 +68,22 @@ function RequireSession() {
   if (session === 'anonymous') {
     const login = new URLSearchParams();
     if (pathname === '/link-telegram.html' || pathname === '/dashboard/history') login.set('next', pathname);
+    if (pathname === '/dashboard' && new URLSearchParams(search).get('view') === 'admin') {
+      login.set('next', '/dashboard?view=admin');
+    }
     const topUp = new URLSearchParams(search).get('topUp');
     if (pathname === '/dashboard' && topUp) login.set('topUp', topUp);
     return <Navigate to={{ pathname: '/login', search: login.toString() }} replace />;
   }
   return <Outlet />;
+}
+
+function DashboardRoute() {
+  const { search } = useLocation();
+  if (new URLSearchParams(search).get('view') !== 'admin') return <DashboardPage />;
+  return <Suspense fallback={<div className="site-inner page-section"><Loader aria-label="Загружаем админку" /></div>}>
+    <AdminPage />
+  </Suspense>;
 }
 
 function NotFound() {
@@ -96,10 +109,11 @@ createRoot(document.getElementById('root')!).render(
               <Route path="forgot-password" element={<MailPage key="password" mode="password" />} />
               <Route path="reset-password" element={<ResetPage />} />
               <Route element={<RequireSession />}>
-                <Route path="dashboard" element={<DashboardPage />} />
+                <Route path="dashboard" element={<DashboardRoute />} />
                 <Route path="dashboard/history" element={<HistoryPage />} />
                 <Route path="link-telegram.html" element={<TelegramPage />} />
               </Route>
+              <Route path="admin" element={<Navigate to="/dashboard?view=admin" replace />} />
               <Route path="*" element={<NotFound />} />
             </Route>
           </Routes>

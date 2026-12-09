@@ -7,10 +7,11 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import tg.configshop.web.registration.WebAuthException;
+import tg.configshop.web.admin.AdminController;
 
 @RestControllerAdvice(assignableTypes = {WebRegistrationController.class, WebAuthenticationController.class,
         WebDashboardController.class, WebOperationsController.class, WebTopUpController.class,
-        WebRenewalController.class, WebPromoCodeController.class, WebTrafficPurchaseController.class})
+        WebRenewalController.class, WebPromoCodeController.class, WebTrafficPurchaseController.class, AdminController.class})
 public class WebAuthExceptionHandler {
     @ExceptionHandler(WebAuthException.class)
     public ResponseEntity<ErrorResponse> authError(WebAuthException exception) {

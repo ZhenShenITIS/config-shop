@@ -77,7 +77,8 @@ export function restoreSession(): Promise<string | undefined> {
 }
 
 export async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const authenticated = url.startsWith('/api/me/') || url === '/api/auth/link-telegram';
+  const authenticated = url === '/api/me' || url.startsWith('/api/me/') || url.startsWith('/api/admin/')
+    || url === '/api/auth/link-telegram';
   if (!authenticated) return request<T>(url, options);
 
   const previous = accessToken;

@@ -48,6 +48,8 @@ import tg.configshop.model.TrafficPackage;
 import tg.configshop.model.WebUser;
 import tg.configshop.repositories.WebUserRepository;
 import tg.configshop.services.ExternalTrafficService;
+import tg.configshop.services.AdminAccountService;
+import tg.configshop.services.AdminPromoCodeService;
 import tg.configshop.services.OperationsService;
 import tg.configshop.services.PaymentService;
 import tg.configshop.services.PlategaCallbackService;
@@ -61,6 +63,7 @@ import tg.configshop.telegram.bot.WebhookController;
 import tg.configshop.telegram.config.TelegramWebhookSecret;
 import tg.configshop.web.security.WebJwtAuthenticationConverter;
 import tg.configshop.web.security.WebSecurityConfig;
+import tg.configshop.web.admin.AdminController;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -92,7 +95,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         WebhookController.class, TelegramWebhookSecret.class, WebSecurityTest.TestRoutes.class,
         PlategaWebhookController.class, YooKassaWebhookController.class, WebTopUpController.class,
         WebRenewalController.class, WebOperationsController.class, WebPromoCodeController.class,
-        WebTrafficPurchaseController.class, WebAuthExceptionHandler.class})
+        WebTrafficPurchaseController.class, WebAuthExceptionHandler.class, AdminController.class})
 @ActiveProfiles("dev")
 class WebSecurityTest {
     static final String SECRET_BASE64 = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZg==";
@@ -114,6 +117,8 @@ class WebSecurityTest {
     @MockitoBean OperationsService operations;
     @MockitoBean PromoCodeService promoCodes;
     @MockitoBean TrafficPackageService trafficPurchases;
+    @MockitoBean AdminAccountService adminAccounts;
+    @MockitoBean AdminPromoCodeService adminPromos;
 
     @BeforeEach
     void user() {
@@ -142,6 +147,8 @@ class WebSecurityTest {
         String authorization = "Bearer " + sign(validClaims().build());
         for (String email : List.of("admin@example.com", "Owner@example.com")) {
             setUserEmail(email, VERIFIED_AT);
+            mvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, authorization))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.admin").value(true));
             mvc.perform(get("/api/admin/test").header(HttpHeaders.AUTHORIZATION, authorization))
                     .andExpect(status().isOk());
         }
@@ -162,11 +169,38 @@ class WebSecurityTest {
                 .andExpect(jsonPath("$.accountId").value(ACCOUNT_ID.toString()))
                 .andExpect(jsonPath("$.email").value("user@example.com"))
                 .andExpect(jsonPath("$.emailVerifiedAt").value(VERIFIED_AT.toString()))
+                .andExpect(jsonPath("$.admin").value(false))
                 .andExpect(jsonPath("$.passwordHash").doesNotExist())
                 .andExpect(jsonPath("$.status").doesNotExist())
                 .andExpect(content().string(not(containsString("must-not-leak"))))
                 .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE)).andReturn();
         assertNull(result.getRequest().getSession(false));
+    }
+
+    @Test
+    void onlyAdminCanAccessAccountOperationsAndSubmitAnExactBalanceChange() throws Exception {
+        String authorization = "Bearer " + sign(validClaims().build());
+        String adjustment = "/api/admin/accounts/" + ACCOUNT_ID + "/balance-adjustments";
+        String body = """
+                {"amount":-20,"expectedBalance":100}
+                """;
+        mvc.perform(get("/api/admin/accounts").param("query", "123").header(HttpHeaders.AUTHORIZATION, authorization))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(adjustment).header(HttpHeaders.AUTHORIZATION, authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(adminAccounts);
+        setUserEmail("admin@example.com", VERIFIED_AT);
+        when(adminAccounts.adjustBalance(ACCOUNT_ID, -20, 100)).thenReturn(new AdminAccountService.AccountDetails(
+                ACCOUNT_ID, null, List.of("123"), 80, BigDecimal.ZERO, BigDecimal.ZERO));
+        mvc.perform(post(adjustment).header(HttpHeaders.AUTHORIZATION, authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(80));
+        mvc.perform(post(adjustment).header(HttpHeaders.AUTHORIZATION, authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content(body.replace("-20", "-20.5")))
+                .andExpect(status().isBadRequest());
+        verify(adminAccounts).adjustBalance(ACCOUNT_ID, -20, 100);
+        verifyNoMoreInteractions(adminAccounts);
     }
 
     @Test

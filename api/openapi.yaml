@@ -94,6 +94,151 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TelegramCode' }
         default: { $ref: '#/components/responses/Error' }
+  /api/me:
+    get:
+      operationId: getMe
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: The authenticated web profile and its admin access
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebProfile' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/accounts:
+    get:
+      operationId: findAdminAccount
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 320 }
+      responses:
+        '200': { $ref: '#/components/responses/AdminAccount' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/accounts/{id}/operations:
+    get:
+      operationId: getAdminAccountOperations
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminResourceId'
+        - $ref: '#/components/parameters/AdminPage'
+      responses:
+        '200':
+          description: Account operations
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperationHistoryPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/accounts/{id}/balance-adjustments:
+    post:
+      operationId: adjustAdminAccountBalance
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, expectedBalance]
+              properties:
+                amount: { type: integer, format: int64 }
+                expectedBalance: { type: integer, format: int64 }
+      responses:
+        '200': { $ref: '#/components/responses/AdminAccount' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/accounts/{id}/discounts:
+    put:
+      operationId: setAdminAccountDiscounts
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminDiscounts' }
+      responses:
+        '200': { $ref: '#/components/responses/AdminAccount' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/promos:
+    get:
+      operationId: getAdminPromos
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminPage'
+      responses:
+        '200':
+          description: Regular promotional codes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, totalPages]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AdminPromo' } }
+                  page: { type: integer }
+                  totalPages: { type: integer }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createAdminPromo
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminPromoRequest' }
+      responses:
+        '201': { $ref: '#/components/responses/AdminPromo' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/promos/{id}:
+    patch:
+      operationId: setAdminPromoStatus
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/AdminPromo' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/promos/{id}/uses:
+    get:
+      operationId: getAdminPromoUses
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminResourceId'
+        - $ref: '#/components/parameters/AdminPage'
+      responses:
+        '200':
+          description: Promo code activations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, totalPages]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [accountId, createdAt]
+                      properties:
+                        accountId: { type: string, format: uuid }
+                        createdAt: { type: string, format: date-time }
+                  page: { type: integer }
+                  totalPages: { type: integer }
+        default: { $ref: '#/components/responses/Error' }
   /api/me/dashboard:
     get:
       operationId: getDashboard
@@ -302,6 +447,15 @@ components:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
     refreshCookie: { type: apiKey, in: cookie, name: __Host-config_shop_refresh }
   parameters:
+    AdminResourceId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AdminPage:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 0, maximum: 107374182, default: 0 }
     SubscriptionId:
       name: id
       in: path
@@ -319,6 +473,16 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/EmailRequest' }
   responses:
+    AdminAccount:
+      description: Account details for administration
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AdminAccount' }
+    AdminPromo:
+      description: Promotional code and usage limits
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AdminPromo' }
     RenewalOperation:
       description: The stored outcome or current state of a renewal attempt
       content:
@@ -350,6 +514,52 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
   schemas:
+    WebProfile:
+      type: object
+      required: [webUserId, accountId, email, emailVerifiedAt, admin]
+      properties:
+        webUserId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        emailVerifiedAt: { type: string, format: date-time }
+        admin: { type: boolean }
+    AdminDiscounts:
+      type: object
+      required: [accessDiscount, trafficDiscount]
+      properties:
+        accessDiscount: { type: number, minimum: 0, maximum: 99.9999 }
+        trafficDiscount: { type: number, minimum: 0, maximum: 99.9999 }
+    AdminAccount:
+      type: object
+      required: [id, email, telegramIds, balance, accessDiscount, trafficDiscount]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email, nullable: true }
+        telegramIds: { type: array, items: { type: string } }
+        balance: { type: integer, format: int64 }
+        accessDiscount: { type: number }
+        trafficDiscount: { type: number }
+    AdminPromoRequest:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, minLength: 3, maxLength: 20 }
+        amount: { type: integer, format: int64, minimum: 1, nullable: true }
+        days: { type: integer, minimum: 1, nullable: true }
+        maxUses: { type: integer, minimum: 1, nullable: true }
+        expiresAt: { type: string, format: date-time, nullable: true }
+    AdminPromo:
+      type: object
+      required: [id, code, enabled, currentUses]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        amount: { type: integer, format: int64, nullable: true }
+        days: { type: integer, nullable: true }
+        maxUses: { type: integer, nullable: true }
+        currentUses: { type: integer }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        enabled: { type: boolean }
     RenewalOptions:
       type: object
       required: [currentExpiresAt, deviceLimit, estimated, options]
