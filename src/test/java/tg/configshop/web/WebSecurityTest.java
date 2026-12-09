@@ -85,6 +85,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(controllers = MeController.class, properties = {
         "web.auth.jwt-secret-base64=" + WebSecurityTest.SECRET_BASE64,
         "web.auth.issuer=config-shop", "web.auth.audience=config-shop-web-api", "start.webhook=true",
+        "WEB_ADMIN_EMAILS= Admin@Example.com , OWNER@EXAMPLE.COM ",
         "TELEGRAM_BOT_TOKEN=test-token", "PAY_MERCHANT_ID=test-merchant", "PAY_SECRET=test-payment-secret"
 })
 @Import({WebSecurityConfig.class, WebJwtAuthenticationConverter.class, RemnawaveWebhookController.class,
@@ -116,9 +117,40 @@ class WebSecurityTest {
 
     @BeforeEach
     void user() {
+        setUserEmail("user@example.com", VERIFIED_AT);
+    }
+
+    private void setUserEmail(String email, Instant verifiedAt) {
         when(users.findById(USER_ID)).thenReturn(Optional.of(WebUser.builder()
-                .id(USER_ID).accountId(ACCOUNT_ID).email("user@example.com")
-                .passwordHash("must-not-leak").emailVerifiedAt(VERIFIED_AT).build()));
+                .id(USER_ID).accountId(ACCOUNT_ID).email(email)
+                .passwordHash("must-not-leak").emailVerifiedAt(verifiedAt).build()));
+    }
+
+    @Test
+    void adminRoutesRequireAnAuthenticatedAllowlistedUser() throws Exception {
+        String authorization = "Bearer " + sign(validClaims().claim("email", "admin@example.com")
+                .claim("roles", List.of("ADMIN")).build());
+        for (String path : List.of("/api/admin", "/api/admin/test")) {
+            mvc.perform(get(path)).andExpect(status().isUnauthorized());
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, authorization))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.error").value("forbidden"));
+        }
+    }
+
+    @Test
+    void adminAccessUsesTheCurrentVerifiedEmailOnEachRequest() throws Exception {
+        String authorization = "Bearer " + sign(validClaims().build());
+        for (String email : List.of("admin@example.com", "Owner@example.com")) {
+            setUserEmail(email, VERIFIED_AT);
+            mvc.perform(get("/api/admin/test").header(HttpHeaders.AUTHORIZATION, authorization))
+                    .andExpect(status().isOk());
+        }
+        setUserEmail("user@example.com", VERIFIED_AT);
+        mvc.perform(get("/api/admin/test").header(HttpHeaders.AUTHORIZATION, authorization))
+                .andExpect(status().isForbidden());
+        setUserEmail("admin@example.com", null);
+        mvc.perform(get("/api/admin/test").header(HttpHeaders.AUTHORIZATION, authorization))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -244,7 +276,7 @@ class WebSecurityTest {
         }
         verifyNoInteractions(trafficPurchases);
 
-        when(trafficPurchases.getAvailableTrafficPackages())
+        when(trafficPurchases.getAvailableTrafficPackages(ACCOUNT_ID))
                 .thenReturn(List.of(TrafficPackage.builder().trafficGb(30).cost(47L).build()));
         mvc.perform(get(catalog).header(HttpHeaders.AUTHORIZATION, auth))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].trafficGb").value(30))
@@ -500,6 +532,9 @@ class WebSecurityTest {
 
     @RestController
     static class TestRoutes {
+        @GetMapping({"/api/admin", "/api/admin/test"})
+        Map<String, String> admin() { return Map.of("result", "ok"); }
+
         @PostMapping("/api/test/update")
         Map<String, String> update() { return Map.of("result", "ok"); }
 

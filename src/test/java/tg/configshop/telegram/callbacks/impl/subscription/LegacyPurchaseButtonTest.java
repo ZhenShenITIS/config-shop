@@ -12,6 +12,7 @@ import tg.configshop.dto.SubscriptionChangeResult;
 import org.mockito.ArgumentCaptor;
 import tg.configshop.services.SubscriptionService;
 import tg.configshop.telegram.TelegramUserService;
+import java.util.Map;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
@@ -35,10 +36,12 @@ class LegacyPurchaseButtonTest {
         return query;
     }
     @Test void oldTariffIdReturnsToCurrentMenuWithoutCharging() throws Exception {
+        when(users.accountId(10L)).thenReturn(accountId);
+        when(subscriptions.getBaseSubscriptionPrices(accountId)).thenReturn(Map.of(30, 75L, 90, 225L, 180, 450L, 360, 900L));
         new PurchaseCallback(users, subscriptions).processCallback(callback("123"), telegram);
         verify(subscriptions, never()).renewSubscription(any(), any(), any(), anyInt(), anyInt());
         verify(telegram).execute(any(EditMessageText.class));
-        verify(subscriptions).getBaseSubscriptionCostByDays(30);
+        verify(subscriptions).getBaseSubscriptionPrices(accountId);
     }
     @Test void oldConfirmationReusesKeyOnRepeatedTap() {
         when(users.accountId(10L)).thenReturn(accountId);
@@ -53,14 +56,30 @@ class LegacyPurchaseButtonTest {
         assertEquals(keys.getAllValues().getFirst(), keys.getAllValues().getLast());
     }
 
-    @Test void newConfirmationUsesSubscriptionAndKeyFromTheButton() {
+    @Test void oldConfirmationWithIdsUsesSubscriptionAndKeyFromTheButton() {
+        when(users.accountId(10L)).thenReturn(accountId);
+        var id = new UUID(0, 1);
+        var oldSubscriptionId = new UUID(0, 2);
+        when(subscriptions.renewSubscription(id, accountId, oldSubscriptionId, 30, 2))
+                .thenReturn(new SubscriptionChangeResult(id, 100, SubscriptionChangeStatus.COMPLETED));
+        var encoded = "30:2:AAAAAAAAAAAAAAAAAAAAAQ:AAAAAAAAAAAAAAAAAAAAAg";
+        new PurchaseCallback(users, subscriptions).processCallback(callback(encoded), telegram);
+        verify(subscriptions).renewSubscription(id, accountId, oldSubscriptionId, 30, 2);
+        verify(users, never()).subscriptionId(anyLong());
+    }
+
+    @Test void quotedConfirmationPreservesPriceAndFitsTelegramLimit() throws Exception {
         when(users.accountId(10L)).thenReturn(accountId);
         var id = UUID.randomUUID();
-        when(subscriptions.renewSubscription(id, accountId, subscriptionId, 30, 2))
-                .thenReturn(new SubscriptionChangeResult(id, 100, SubscriptionChangeStatus.COMPLETED));
-        var encoded = "30:2:" + PurchaseButton.encode(id) + ":" + PurchaseButton.encode(subscriptionId);
-        new PurchaseCallback(users, subscriptions).processCallback(callback(encoded), telegram);
-        verify(subscriptions).renewSubscription(id, accountId, subscriptionId, 30, 2);
-        verify(users, never()).subscriptionId(anyLong());
+        var quote = new PurchaseButton.QuotedRenewal(id, subscriptionId, 30, 2, 83);
+        when(subscriptions.renewSubscription(id, accountId, subscriptionId, 30, 2, 83))
+                .thenReturn(new SubscriptionChangeResult(id, 83, SubscriptionChangeStatus.TERMS_CHANGED));
+        var query = callback(quote.encode());
+        assertEquals(64, query.getData().length());
+        new PurchaseCallback(users, subscriptions).processCallback(query, telegram);
+        verify(subscriptions).renewSubscription(id, accountId, subscriptionId, 30, 2, 83);
+        var edit = ArgumentCaptor.forClass(EditMessageText.class);
+        verify(telegram).execute(edit.capture());
+        assertEquals("Цена изменилась. Подтвердите покупку по новой цене.", edit.getValue().getText());
     }
 }

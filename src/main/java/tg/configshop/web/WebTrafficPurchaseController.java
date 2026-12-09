@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tg.configshop.dto.TrafficPurchase;
+import tg.configshop.exceptions.AccountNotFoundException;
 import tg.configshop.exceptions.subscription.InsufficientBalanceException;
 import tg.configshop.exceptions.subscription.SubscriptionAccessException;
 import tg.configshop.exceptions.traffic.TrafficPackageNotFoundException;
@@ -37,10 +38,14 @@ public class WebTrafficPurchaseController {
     }
 
     @GetMapping("/traffic-packages")
-    public List<PackageResponse> packages() {
-        return traffic.getAvailableTrafficPackages().stream()
-                .map(pack -> new PackageResponse(pack.getTrafficGb(), pack.getCost()))
-                .toList();
+    public List<PackageResponse> packages(@AuthenticationPrincipal WebPrincipal user) {
+        try {
+            return traffic.getAvailableTrafficPackages(user.accountId()).stream()
+                    .map(pack -> new PackageResponse(pack.getTrafficGb(), pack.getCost()))
+                    .toList();
+        } catch (AccountNotFoundException e) {
+            throw new WebAuthException(HttpStatus.UNAUTHORIZED, "unauthorized", "Обновите сеанс.");
+        }
     }
 
     @PostMapping("/subscriptions/{id}/traffic-purchases")

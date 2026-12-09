@@ -10,11 +10,9 @@ import java.util.UUID;
 public interface TrafficPackageService {
     List<Integer> getAvailableTrafficPackageSizes();
 
-    long getTrafficPackageCostByGb(int trafficGb) throws TrafficPackageNotFoundException;
+    List<TrafficPackage> getAvailableTrafficPackages(UUID accountId);
 
-    List<TrafficPackage> getAvailableTrafficPackages();
-
-    TrafficPackage getTrafficPackageByGb(int trafficGb) throws TrafficPackageNotFoundException;
+    TrafficPackage getTrafficPackageByGb(UUID accountId, int trafficGb) throws TrafficPackageNotFoundException;
 
     TrafficPurchase buyTraffic(UUID accountId, UUID subscriptionId, UUID requestId, int trafficGb, long expectedPrice);
 }

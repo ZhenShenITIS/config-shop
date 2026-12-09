@@ -4,8 +4,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tg.configshop.exceptions.subscription.SubscriptionNotFoundException;
 import tg.configshop.model.Subscription;
+import tg.configshop.util.PriceUtil;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Component
 public class SubscriptionPricing {
@@ -44,13 +48,18 @@ public class SubscriptionPricing {
     @Value("${TRAFFIC_LIMIT_PER_DEVICE}")
     private int TRAFFIC_LIMIT_PER_DEVICE;
 
-    public Subscription getSubscriptionByDaysAndDevices(int days, int devices) throws SubscriptionNotFoundException {
+    public Subscription getSubscriptionByDaysAndDevices(int days, int devices, BigDecimal rate) {
         if (devices < getMinDeviceCount() || devices > getMaxDeviceCount()) throw new SubscriptionNotFoundException();
         long cost = getBaseSubscriptionCostByDays(days)
                 + (long) Math.max(0, devices - getMinDeviceCount()) * getExtraPricePerDeviceByDays(days);
-        return Subscription.builder().durationDays(days).deviceCount(devices).cost(cost)
+        return Subscription.builder().durationDays(days).deviceCount(devices).cost(PriceUtil.applyRate(cost, rate))
                 .trafficLimitGb(devices * getTrafficLimitPerDevice())
                 .name("Подписка на " + days + " дней и " + devices + " устройств").build();
+    }
+
+    public Map<Integer, Long> getBaseSubscriptionPrices(BigDecimal rate) {
+        return PERIODS.stream().collect(Collectors.toUnmodifiableMap(days -> days,
+                days -> PriceUtil.applyRate(getBaseSubscriptionCostByDays(days), rate)));
     }
 
     public int getBaseSubscriptionCostByDays(int days) {

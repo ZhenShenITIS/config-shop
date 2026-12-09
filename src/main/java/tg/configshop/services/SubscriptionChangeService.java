@@ -27,6 +27,7 @@ import tg.configshop.quartz.services.SchedulerService;
 import tg.configshop.repositories.AccountRepository;
 import tg.configshop.repositories.SubscriptionChangeRepository;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
@@ -73,19 +74,30 @@ public class SubscriptionChangeService {
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SubscriptionChangeResult renew(UUID id, UUID accountId, UUID subscriptionId, int days, int devices) {
-        return result(renew(id, accountId, subscriptionId, days, devices, null));
+        return result(renew(id, accountId, subscriptionId, days, devices, null, null));
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public SubscriptionChangeResult renew(UUID id, UUID accountId, UUID subscriptionId, int days, int devices,
+                                          long expectedPrice) {
+        if (!SubscriptionPricing.PERIODS.contains(days) || devices <= 0 || expectedPrice < 0) {
+            throw new IllegalArgumentException("Invalid renewal terms");
+        }
+        return result(renew(id, accountId, subscriptionId, days, devices, expectedPrice, null));
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public RenewalOptions renewalOptions(UUID accountId, UUID subscriptionId) {
-        var current = readPanel(subscriptions.requireOwned(accountId, subscriptionId));
+        var owned = subscriptions.requireOwned(accountId, subscriptionId);
+        var rate = owned.getAccount().getSubscriptionPriceRate();
+        var current = readPanel(owned);
         var expiry = current.expireAt().truncatedTo(ChronoUnit.MILLIS);
         var now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         boolean expired = !expiry.isAfter(now);
         int devices = deviceLimit(current);
         var options = pricing.supportsDevices(devices)
                 ? SubscriptionPricing.PERIODS.stream()
-                    .map(days -> new RenewalOptions.Option(days, price(days, devices),
+                    .map(days -> new RenewalOptions.Option(days, price(days, devices, rate),
                             (expired ? now : expiry).plus(days, ChronoUnit.DAYS))).toList()
                 : List.<RenewalOptions.Option>of();
         return new RenewalOptions(expiry, devices, expired, options);
@@ -96,7 +108,8 @@ public class SubscriptionChangeService {
         if (!SubscriptionPricing.PERIODS.contains(terms.days()) || terms.deviceLimit() <= 0 || terms.price() < 0) {
             throw new IllegalArgumentException("Invalid renewal terms");
         }
-        return renewalOperation(renew(id, accountId, subscriptionId, terms.days(), terms.deviceLimit(), terms));
+        return renewalOperation(renew(id, accountId, subscriptionId, terms.days(), terms.deviceLimit(), terms.price(),
+                terms.currentExpiresAt().truncatedTo(ChronoUnit.MILLIS)));
     }
 
     @Transactional(readOnly = true)
@@ -105,8 +118,7 @@ public class SubscriptionChangeService {
     }
 
     private SubscriptionChange renew(UUID id, UUID accountId, UUID subscriptionId, int days, int devices,
-                                     RenewalTerms terms) {
-        var expectedExpiry = terms == null ? null : terms.currentExpiresAt().truncatedTo(ChronoUnit.MILLIS);
+                                     Long expectedPrice, Instant expectedExpiry) {
         var lock = lock(subscriptionId);
         lock.lock();
         try {
@@ -116,13 +128,14 @@ public class SubscriptionChangeService {
                 var existing = changes.findById(id).orElse(null);
                 if (existing == null) {
                     requireNoActiveChange(subscriptionId);
-                    long price = terms == null ? price(days, devices) : terms.price();
+                    long price = expectedPrice == null
+                            ? price(days, devices, accounts.subscriptionPriceRate(accountId)) : expectedPrice;
                     changes.reserveRenewal(id, subscriptionId, days, devices, price, expectedExpiry, Instant.now());
                     existing = changes.findById(id).orElseThrow();
                 }
                 if (existing.getPromoCodeId() != null || !existing.getSubscriptionId().equals(subscriptionId) || existing.getDays() != days
                         || existing.getDevices() != devices || !Objects.equals(existing.getExpectedExpiry(), expectedExpiry)
-                        || (terms != null && existing.getPrice() != terms.price())) {
+                        || (expectedPrice != null && existing.getPrice() != expectedPrice)) {
                     throw new SubscriptionChangeConflictException();
                 }
                 return existing;
@@ -163,7 +176,8 @@ public class SubscriptionChangeService {
                 var subscription = lockOwner(accountId, subscriptionId);
                 requireNoActiveChange(subscriptionId);
                 var pending = new SubscriptionChange(UUID.randomUUID(), subscriptionId, 0, devices, price);
-                return debit(pending, subscription, current, current.expireAt(), Math.addExact(deviceLimit(current), devices));
+                return debit(pending, subscription, current, current.expireAt(), Math.addExact(deviceLimit(current), devices),
+                        BigDecimal.ONE);
             });
             return result(advance(change));
         } finally {
@@ -214,37 +228,40 @@ public class SubscriptionChangeService {
                 var owner = subscriptions.requireExisting(stored.getSubscriptionId()).getAccount().getId();
                 var subscription = lockOwner(owner, stored.getSubscriptionId());
                 var currentExpiry = current.expireAt().truncatedTo(ChronoUnit.MILLIS);
-                if (stored.getExpectedExpiry() != null && !matchesTerms(stored, currentExpiry, deviceLimit(current))) {
-                    stored.setStatus(TERMS_CHANGED);
-                    stored.setLastError(null);
-                    return stored;
-                }
                 Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
                 var expiry = currentExpiry.isAfter(now) ? currentExpiry : now;
                 var target = expiry.plus(stored.getDays(), ChronoUnit.DAYS);
                 if (stored.getPromoCodeId() != null) {
                     return prepareApplication(stored, current, target, null);
                 }
-                return debit(stored, subscription, current, target, stored.getDevices());
+                var rate = accounts.subscriptionPriceRate(owner);
+                if (!matchesTerms(stored, currentExpiry, deviceLimit(current), rate)) {
+                    stored.setStatus(TERMS_CHANGED);
+                    stored.setLastError(null);
+                    return stored;
+                }
+                return debit(stored, subscription, current, target, stored.getDevices(), rate);
             });
         } catch (InsufficientBalanceException e) {
             return setStatus(change.getId(), INSUFFICIENT_BALANCE);
         }
     }
 
-    private boolean matchesTerms(SubscriptionChange stored, Instant expiry, int devices) {
-        return stored.getExpectedExpiry().equals(expiry) && stored.getDevices() == devices
-                && pricing.supportsDevices(devices) && stored.getPrice() == price(stored.getDays(), devices);
+    private boolean matchesTerms(SubscriptionChange stored, Instant expiry, int devices, BigDecimal rate) {
+        return (stored.getExpectedExpiry() == null
+                || (stored.getExpectedExpiry().equals(expiry) && stored.getDevices() == devices))
+                && pricing.supportsDevices(stored.getDevices())
+                && stored.getPrice() == price(stored.getDays(), stored.getDevices(), rate);
     }
 
-    private long price(int days, int devices) {
-        return pricing.getSubscriptionByDaysAndDevices(days, devices).getCost();
+    private long price(int days, int devices, BigDecimal rate) {
+        return pricing.getSubscriptionByDaysAndDevices(days, devices, rate).getCost();
     }
 
     private SubscriptionChange debit(SubscriptionChange change, RemnawaveSubscription subscription,
-                                     RemnawaveUserResponse current, Instant targetExpiry, int targetDevices) {
+                                     RemnawaveUserResponse current, Instant targetExpiry, int targetDevices, BigDecimal rate) {
         var builder = Purchase.builder().account(subscription.getAccount()).remnawaveSubscription(subscription)
-                .paidAmount(change.getPrice());
+                .accountPriceRate(rate).paidAmount(change.getPrice());
         var purchase = change.isRenewal()
                 ? builder.subDays(change.getDays()).subDevices(change.getDevices()).build()
                 : builder.purchaseType(PurchaseType.DEVICE).deviceCount(change.getDevices()).build();

@@ -709,6 +709,7 @@ class AccountOperationsTest {
     @ParameterizedTest @ValueSource(booleans = {true, false})
     void accessDaysExtendOnlySelectedSubscriptionAndRecoverAfterTimeout(boolean expired) {
         UUID owner = accountId(10);
+        jdbc.update("update accounts set subscription_price_rate = 0.75 where id = ?", owner);
         var selected = bean(RemnawaveSubscriptionRepository.class).saveAndFlush(
                 RemnawaveSubscription.builder().account(buyer.getAccount()).remnawaveId(501L).build());
         var panel = bean(RemnawaveClient.class);
@@ -1051,7 +1052,7 @@ class AccountOperationsTest {
         verify(panel, never()).updateSubscription(any(), any(), anyInt());
     }
 
-    @ParameterizedTest @ValueSource(strings = {"expiry", "devices", "price"})
+    @ParameterizedTest @ValueSource(strings = {"expiry", "devices", "price", "rate"})
     void webRenewalRejectsChangedTermsDuringBackgroundPreparation(String changedTerm) {
         var owner = accountId(10);
         var subscription = buyer.getSubscription();
@@ -1078,6 +1079,9 @@ class AccountOperationsTest {
         if (changedTerm.equals("price")) {
             ReflectionTestUtils.setField(bean(SubscriptionPricing.class), "BASE_PRICE_FOR_1_MONTH", 120);
         }
+        if (changedTerm.equals("rate")) {
+            jdbc.update("update accounts set subscription_price_rate = 0.75 where id = ?", owner);
+        }
         jdbc.update("update subscription_changes set next_attempt_at = now() where id = ?", operation);
         bean(SubscriptionChangeWorker.class).retryPending();
 
@@ -1097,6 +1101,7 @@ class AccountOperationsTest {
         var first = buyer.getSubscription();
         var second = bean(RemnawaveSubscriptionRepository.class).saveAndFlush(
                 RemnawaveSubscription.builder().account(account).remnawaveId(501L).build());
+        jdbc.update("update accounts set subscription_price_rate = 0.75 where id = ?", owner);
         credit(buyer, 400);
         var panel = bean(RemnawaveClient.class);
         var expiry = Instant.parse("2020-01-01T00:00:00Z");
@@ -1108,9 +1113,12 @@ class AccountOperationsTest {
         });
 
         var renewal = bean(SubscriptionChangeService.class);
-        assertTrue(renewal.renewalOptions(owner, second.getId()).estimated());
+        var quote = renewal.renewalOptions(owner, second.getId());
+        assertTrue(quote.estimated());
+        assertEquals(83, quote.options().getFirst().price());
+        assertEquals(83, bean(SubscriptionService.class).previewPurchase(owner, 30, 2).totalPrice());
         var operation = UUID.randomUUID();
-        var terms = new RenewalTerms(30, 2, 110, expiry);
+        var terms = new RenewalTerms(30, 2, 83, expiry);
         var earliest = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS).plusSeconds(30L * 86400);
         var confirmed = renewal.confirmRenewal(operation, owner, second.getId(), terms);
         assertEquals(SubscriptionChangeStatus.COMPLETED, confirmed.status());
@@ -1125,8 +1133,11 @@ class AccountOperationsTest {
         var currentOwner = moveAccount(owner);
         assertTrue(renewal.renewalStatus(operation, owner, second.getId()).isEmpty());
         assertEquals(confirmed, renewal.renewalStatus(operation, currentOwner, second.getId()).orElseThrow());
-        assertEquals(290, balance.balance(currentOwner));
+        assertEquals(317, balance.balance(currentOwner));
         assertEquals(1, bean(PurchaseRepository.class).count());
+        var purchase = bean(PurchaseRepository.class).findAll().getFirst();
+        assertEquals(83, purchase.getPaidAmount());
+        assertEquals(0, new BigDecimal("0.75").compareTo(purchase.getAccountPriceRate()));
         verify(panel).updateSubscription(second.remnawaveRef(), confirmed.expiresAt(), 2);
         verify(panel, never()).getUser(first.remnawaveRef());
     }
@@ -1168,6 +1179,7 @@ class AccountOperationsTest {
 
     @Test void trafficPurchaseRetryDuringGrantReturnsTheSameDebitAndAppliesOnce() throws Exception {
         var account = accountId(10);
+        jdbc.update("update accounts set traffic_package_rate = 0.5 where id = ?", account);
         var subscription = buyer.getSubscription();
         var request = UUID.randomUUID();
         var traffic = bean(TrafficPackageService.class);
@@ -1182,27 +1194,33 @@ class AccountOperationsTest {
             return RemnawaveUserResponse.builder().trafficLimitBytes(1000L).build();
         });
 
-        var catalog = traffic.getAvailableTrafficPackages();
+        var catalog = traffic.getAvailableTrafficPackages(account);
         assertEquals(List.of(10, 30, 50, 100, 250, 500), catalog.stream().map(TrafficPackage::getTrafficGb).toList());
-        assertEquals(47L, catalog.get(1).getCost());
+        assertEquals(24L, catalog.get(1).getCost());
+        assertEquals(24L, traffic.getTrafficPackageByGb(account, 30).getCost());
         try (var executor = Executors.newSingleThreadExecutor()) {
-            var first = executor.submit(() -> traffic.buyTraffic(account, subscription.getId(), request, 30, 47));
+            var first = executor.submit(() -> traffic.buyTraffic(account, subscription.getId(), request, 30, 24));
             try {
                 assertTrue(granting.await(5, TimeUnit.SECONDS));
+                jdbc.update("update accounts set traffic_package_rate = 0.75 where id = ?", account);
                 assertEquals(TrafficPurchase.Status.APPLYING,
-                        traffic.buyTraffic(account, subscription.getId(), request, 30, 47).status());
+                        traffic.buyTraffic(account, subscription.getId(), request, 30, 24).status());
             } finally {
                 proceed.countDown();
             }
-            assertEquals(new TrafficPurchase(request, 30, 47, TrafficPurchase.Status.COMPLETED),
+            assertEquals(new TrafficPurchase(request, 30, 24, TrafficPurchase.Status.COMPLETED),
                     first.get(5, TimeUnit.SECONDS));
         }
         assertEquals(TrafficPurchase.Status.COMPLETED,
-                traffic.buyTraffic(account, subscription.getId(), request, 30, 47).status());
+                traffic.buyTraffic(account, subscription.getId(), request, 30, 24).status());
         assertThrows(TrafficPurchaseConflictException.class,
                 () -> traffic.buyTraffic(account, subscription.getId(), request, 10, 10));
-        assertEquals(53, balance.balance(account));
+        assertThrows(TrafficPurchaseConflictException.class,
+                () -> traffic.buyTraffic(account, subscription.getId(), UUID.randomUUID(), 30, 24));
+        assertEquals(76, balance.balance(account));
         assertEquals(1, bean(PurchaseRepository.class).count());
+        var charge = bean(PurchaseRepository.class).findAll().getFirst();
+        assertEquals(0, new BigDecimal("0.5").compareTo(charge.getAccountPriceRate()));
         verify(panel).resetUserTraffic(subscription.remnawaveRef());
         verify(panel).updateTrafficLimitAndInternalSquads(subscription.remnawaveRef(),
                 1000L + 30L * 1024 * 1024 * 1024, List.of("whitelist"));

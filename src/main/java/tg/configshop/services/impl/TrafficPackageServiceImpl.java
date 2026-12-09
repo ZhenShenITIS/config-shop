@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import tg.configshop.constants.PurchaseType;
 import tg.configshop.dto.TrafficPurchase;
+import tg.configshop.exceptions.AccountNotFoundException;
 import tg.configshop.exceptions.subscription.SubscriptionAccessException;
 import tg.configshop.exceptions.traffic.TrafficPurchaseConflictException;
 import tg.configshop.external_api.remnawave.config.RemnawaveApiVersion;
@@ -21,7 +22,9 @@ import tg.configshop.services.BalanceService;
 import tg.configshop.services.ExternalTrafficService;
 import tg.configshop.services.SubscriptionAccessService;
 import tg.configshop.services.TrafficPackageService;
+import tg.configshop.util.PriceUtil;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -79,8 +82,7 @@ public class TrafficPackageServiceImpl implements TrafficPackageService {
         return TRAFFIC_PACKAGE_SIZES;
     }
 
-    @Override
-    public long getTrafficPackageCostByGb(int trafficGb) throws TrafficPackageNotFoundException {
+    private long basePrice(int trafficGb) {
         return switch (trafficGb) {
             case 10 -> trafficPackage10Price;
             case 30 -> trafficPackage30Price;
@@ -93,13 +95,26 @@ public class TrafficPackageServiceImpl implements TrafficPackageService {
     }
 
     @Override
-    public List<TrafficPackage> getAvailableTrafficPackages() {
-        return TRAFFIC_PACKAGE_SIZES.stream().map(this::getTrafficPackageByGb).toList();
+    @Transactional(readOnly = true)
+    public List<TrafficPackage> getAvailableTrafficPackages(UUID accountId) {
+        var rate = trafficRate(accountId);
+        return TRAFFIC_PACKAGE_SIZES.stream().map(gb -> trafficPackage(gb, rate)).toList();
     }
 
     @Override
-    public TrafficPackage getTrafficPackageByGb(int trafficGb) throws TrafficPackageNotFoundException {
-        return TrafficPackage.builder().trafficGb(trafficGb).cost(getTrafficPackageCostByGb(trafficGb))
+    @Transactional(readOnly = true)
+    public TrafficPackage getTrafficPackageByGb(UUID accountId, int trafficGb) {
+        return trafficPackage(trafficGb, trafficRate(accountId));
+    }
+
+    private BigDecimal trafficRate(UUID accountId) {
+        var rate = accounts.trafficPackageRate(accountId);
+        if (rate == null) throw new AccountNotFoundException();
+        return rate;
+    }
+
+    private TrafficPackage trafficPackage(int trafficGb, BigDecimal rate) {
+        return TrafficPackage.builder().trafficGb(trafficGb).cost(PriceUtil.applyRate(basePrice(trafficGb), rate))
                 .name("Пакет трафика на " + trafficGb + " ГБ").build();
     }
 
@@ -118,7 +133,8 @@ public class TrafficPackageServiceImpl implements TrafficPackageService {
                 }
                 return new Debit(purchase, false);
             }
-            long currentPrice = getTrafficPackageCostByGb(trafficGb);
+            var rate = trafficRate(accountId);
+            long currentPrice = PriceUtil.applyRate(basePrice(trafficGb), rate);
             if (currentPrice != expectedPrice) {
                 throw new TrafficPurchaseConflictException();
             }
@@ -128,6 +144,7 @@ public class TrafficPackageServiceImpl implements TrafficPackageService {
                     .account(subscription.getAccount())
                     .remnawaveSubscription(subscription)
                     .paidAmount(currentPrice)
+                    .accountPriceRate(rate)
                     .trafficGb(trafficGb)
                     .trafficRequestId(requestId)
                     .trafficStatus(APPLYING)

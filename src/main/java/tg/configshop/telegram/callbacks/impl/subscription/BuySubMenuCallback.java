@@ -13,6 +13,7 @@ import tg.configshop.constants.ButtonText;
 import tg.configshop.constants.CallbackName;
 import tg.configshop.constants.MessageText;
 import tg.configshop.services.SubscriptionService;
+import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.callbacks.Callback;
 
 @Component
@@ -20,6 +21,7 @@ import tg.configshop.telegram.callbacks.Callback;
 public class BuySubMenuCallback implements Callback {
 
     private final SubscriptionService subscriptionService;
+    private final TelegramUserService users;
 
     @Override
     public CallbackName getCallback() {
@@ -30,12 +32,13 @@ public class BuySubMenuCallback implements Callback {
     public void processCallback(CallbackQuery callbackQuery, TelegramClient telegramClient) {
         Long chatId = callbackQuery.getMessage().getChatId();
         Integer messageId = callbackQuery.getMessage().getMessageId();
+        var prices = subscriptionService.getBaseSubscriptionPrices(users.accountId(callbackQuery.getFrom().getId()));
 
         InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
                 .keyboardRow(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
                                 .text(ButtonText.SUB_PERIOD_1_MONTH.getText().formatted(
-                                        subscriptionService.getBaseSubscriptionCostByDays(30)
+                                        prices.get(30)
                                 ))
                                 .callbackData(CallbackName.BUY_PERIOD_30.getCallbackName())
                                 .build()
@@ -43,7 +46,7 @@ public class BuySubMenuCallback implements Callback {
                 .keyboardRow(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
                                 .text(ButtonText.SUB_PERIOD_3_MONTH.getText().formatted(
-                                        subscriptionService.getBaseSubscriptionCostByDays(90)
+                                        prices.get(90)
                                 ))
                                 .callbackData(CallbackName.BUY_PERIOD_90.getCallbackName())
                                 .build()
@@ -51,7 +54,7 @@ public class BuySubMenuCallback implements Callback {
                 .keyboardRow(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
                                 .text(ButtonText.SUB_PERIOD_6_MONTH.getText().formatted(
-                                        subscriptionService.getBaseSubscriptionCostByDays(180)
+                                        prices.get(180)
                                 ))
                                 .callbackData(CallbackName.BUY_PERIOD_180.getCallbackName())
                                 .build()
@@ -59,7 +62,7 @@ public class BuySubMenuCallback implements Callback {
                 .keyboardRow(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
                                 .text(ButtonText.SUB_PERIOD_12_MONTH.getText().formatted(
-                                        subscriptionService.getBaseSubscriptionCostByDays(360)
+                                        prices.get(360)
                                 ))
                                 .callbackData(CallbackName.BUY_PERIOD_360.getCallbackName())
                                 .build()

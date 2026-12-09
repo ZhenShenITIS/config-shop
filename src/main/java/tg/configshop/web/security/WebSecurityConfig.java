@@ -97,6 +97,7 @@ public class WebSecurityConfig {
                                 "/api/auth/resend-confirmation", "/api/auth/login", "/api/auth/refresh",
                                 "/api/auth/logout", "/api/auth/forgot-password", "/api/auth/reset-password",
                                 "/api/webhooks/platega", "/api/webhooks/yookassa").permitAll()
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(UNAUTHORIZED).accessDeniedHandler(FORBIDDEN))
                 .oauth2ResourceServer(resource -> resource

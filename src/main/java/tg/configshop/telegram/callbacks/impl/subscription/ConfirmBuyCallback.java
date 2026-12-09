@@ -53,7 +53,8 @@ public class ConfirmBuyCallback implements Callback {
         }
 
 
-        var preview = subscriptionService.previewPurchase(days, devices);
+        long userId = callbackQuery.getFrom().getId();
+        var preview = subscriptionService.previewPurchase(users.accountId(userId), days, devices);
         long finalPrice = preview.totalPrice();
 
         String periodText = formatPeriod(days);
@@ -72,10 +73,9 @@ public class ConfirmBuyCallback implements Callback {
 
         String backCallbackData = getBackCallbackNameByDays(days) + PAYLOAD_SEPARATOR + devices;
 
-        UUID subscriptionId = users.subscriptionId(callbackQuery.getFrom().getId());
-        String payCallbackData = String.join(PAYLOAD_SEPARATOR, CallbackName.PURCHASE.getCallbackName(),
-                Integer.toString(days), Integer.toString(devices), PurchaseButton.encode(UUID.randomUUID()),
-                PurchaseButton.encode(subscriptionId));
+        var renewal = new PurchaseButton.QuotedRenewal(UUID.randomUUID(), users.subscriptionId(userId),
+                days, devices, finalPrice);
+        String payCallbackData = CallbackName.PURCHASE.getCallbackName() + PAYLOAD_SEPARATOR + renewal.encode();
 
         InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
                 .keyboardRow(new InlineKeyboardRow(

@@ -14,7 +14,10 @@ import tg.configshop.constants.CallbackName;
 import tg.configshop.constants.MessageText;
 import tg.configshop.model.TrafficPackage;
 import tg.configshop.services.TrafficPackageService;
+import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.callbacks.Callback;
+
+import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
@@ -22,6 +25,7 @@ public class PreviewTrafficPurchaseCallback implements Callback {
     private static final String PAYLOAD_SEPARATOR = ":";
 
     private final TrafficPackageService trafficPackageService;
+    private final TelegramUserService users;
 
     @Override
     public CallbackName getCallback() {
@@ -45,7 +49,8 @@ public class PreviewTrafficPurchaseCallback implements Callback {
         }
 
         try {
-            TrafficPackage trafficPackage = trafficPackageService.getTrafficPackageByGb(trafficGb);
+            var accountId = users.accountId(callbackQuery.getFrom().getId());
+            TrafficPackage trafficPackage = trafficPackageService.getTrafficPackageByGb(accountId, trafficGb);
             showConfirmationDialog(callbackQuery, telegramClient, trafficPackage);
         } catch (Exception e) {
             sendUnknownError(callbackQuery, telegramClient);
@@ -62,7 +67,11 @@ public class PreviewTrafficPurchaseCallback implements Callback {
                                 .text(ButtonText.CONFIRM_BUY.getText())
                                 .callbackData(CallbackName.CONFIRM_TRAFFIC_PURCHASE.getCallbackName()
                                               + PAYLOAD_SEPARATOR
-                                              + trafficPackage.getTrafficGb())
+                                              + trafficPackage.getTrafficGb()
+                                              + PAYLOAD_SEPARATOR
+                                              + trafficPackage.getCost()
+                                              + PAYLOAD_SEPARATOR
+                                              + UUID.randomUUID())
                                 .build()
                 ))
                 .keyboardRow(new InlineKeyboardRow(

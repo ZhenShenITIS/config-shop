@@ -11,19 +11,23 @@ import tg.configshop.constants.ButtonText;
 import tg.configshop.constants.CallbackName;
 import tg.configshop.constants.MessageText;
 import tg.configshop.services.SubscriptionService;
+import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.callbacks.Callback;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 public abstract class AbstractBuyPeriodCallback implements Callback {
 
     protected final SubscriptionService subscriptionService;
+    private final TelegramUserService users;
 
     private static final String PAYLOAD_SEPARATOR = ":";
 
-    public AbstractBuyPeriodCallback(SubscriptionService subscriptionService) {
+    public AbstractBuyPeriodCallback(SubscriptionService subscriptionService, TelegramUserService users) {
         this.subscriptionService = subscriptionService;
+        this.users = users;
     }
 
     protected abstract int getDaysPeriod();
@@ -32,6 +36,7 @@ public abstract class AbstractBuyPeriodCallback implements Callback {
     public void processCallback(CallbackQuery callbackQuery, TelegramClient telegramClient) {
         String data = callbackQuery.getData();
         int selectedDevices = parseDevicesFromCallback(data);
+        UUID accountId = users.accountId(callbackQuery.getFrom().getId());
 
         Long chatId = callbackQuery.getMessage().getChatId();
         Integer messageId = callbackQuery.getMessage().getMessageId();
@@ -39,7 +44,7 @@ public abstract class AbstractBuyPeriodCallback implements Callback {
                 .chatId(chatId)
                 .messageId(messageId)
                 .text(MessageText.BUY_SUBSCRIPTION_MENU_DEVICE.getMessageText())
-                .replyMarkup(createDeviceSelectionKeyboard(selectedDevices))
+                .replyMarkup(createDeviceSelectionKeyboard(accountId, selectedDevices))
                 .parseMode("HTML")
                 .build();
         try {
@@ -61,18 +66,17 @@ public abstract class AbstractBuyPeriodCallback implements Callback {
         return subscriptionService.getMinDeviceCount();
     }
 
-    private InlineKeyboardMarkup createDeviceSelectionKeyboard(int selectedDevices) {
+    private InlineKeyboardMarkup createDeviceSelectionKeyboard(UUID accountId, int selectedDevices) {
         List<InlineKeyboardRow> rows = new ArrayList<>();
         List<InlineKeyboardButton> currentRowButtons = new ArrayList<>();
 
-        int min = subscriptionService.getMinDeviceCount();
-        int max = subscriptionService.getMaxDeviceCount();
         int days = getDaysPeriod();
 
-        for (int devices = min; devices <= max; devices++) {
+        for (var offer : subscriptionService.getSubscriptionOffers(accountId, days)) {
+            int devices = offer.getDeviceCount();
             boolean isSelected = (devices == selectedDevices);
 
-            long totalPrice = subscriptionService.getSubscriptionByDaysAndDevices(days, devices).getCost();
+            long totalPrice = offer.getCost();
 
             String text;
             if (isSelected) {

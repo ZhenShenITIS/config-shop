@@ -14,6 +14,7 @@ import tg.configshop.constants.CallbackName;
 import tg.configshop.constants.MessageText;
 import tg.configshop.model.TrafficPackage;
 import tg.configshop.services.TrafficPackageService;
+import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.callbacks.Callback;
 
 import java.util.ArrayList;
@@ -25,6 +26,7 @@ public class BuyTrafficMenuCallback implements Callback {
     private static final String PAYLOAD_SEPARATOR = ":";
 
     private final TrafficPackageService trafficPackageService;
+    private final TelegramUserService users;
 
     @Override
     public CallbackName getCallback() {
@@ -36,7 +38,8 @@ public class BuyTrafficMenuCallback implements Callback {
         List<InlineKeyboardRow> rows = new ArrayList<>();
         InlineKeyboardRow currentRow = new InlineKeyboardRow();
 
-        for (TrafficPackage trafficPackage : trafficPackageService.getAvailableTrafficPackages()) {
+        var accountId = users.accountId(callbackQuery.getFrom().getId());
+        for (TrafficPackage trafficPackage : trafficPackageService.getAvailableTrafficPackages(accountId)) {
             currentRow.add(InlineKeyboardButton.builder()
                     .text(ButtonText.TRAFFIC_PACKAGE.getText().formatted(
                             trafficPackage.getTrafficGb(),

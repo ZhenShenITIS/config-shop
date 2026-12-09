@@ -10,6 +10,7 @@ import tg.configshop.external_api.remnawave.*;
 import tg.configshop.external_api.remnawave.config.RemnawaveApiVersion;
 import tg.configshop.model.*;
 import tg.configshop.quartz.services.SchedulerService;
+import java.math.BigDecimal;
 import java.util.UUID;
 import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,6 +25,7 @@ class RemnawavePurchaseValidationTest {
         when(subscriptions.requireOwned(accountId, subscriptionId)).thenReturn(invalid);
         var accounts = mock(AccountRepository.class);
         when(accounts.findByIdWithLock(accountId)).thenReturn(Optional.of(invalid.getAccount()));
+        when(accounts.trafficPackageRate(accountId)).thenReturn(BigDecimal.ONE);
         var transactions = mock(PlatformTransactionManager.class);
         when(transactions.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
         var externalTraffic = mock(ExternalTrafficService.class);
@@ -51,7 +53,7 @@ class RemnawavePurchaseValidationTest {
         var client = mock(RemnawaveClient.class);
         var scheduler = mock(SchedulerService.class);
         var service = new tg.configshop.services.impl.SubscriptionServiceImpl(changes(client, version, scheduler),
-                mock(SubscriptionPricing.class));
+                mock(SubscriptionPricing.class), mock(AccountService.class));
         assertThrows(IllegalArgumentException.class, () -> service.buySubscription(accountId, subscriptionId, 30, 1));
         verifyNoInteractions(balance, scheduler, client);
     }

@@ -17,6 +17,7 @@ import tg.configshop.constants.MessageText;
 import tg.configshop.dto.TrafficPurchase;
 import tg.configshop.exceptions.subscription.InsufficientBalanceException;
 import tg.configshop.exceptions.traffic.TrafficPackageNotFoundException;
+import tg.configshop.exceptions.traffic.TrafficPurchaseConflictException;
 import tg.configshop.services.TrafficPackageService;
 import tg.configshop.telegram.callbacks.Callback;
 
@@ -45,7 +46,7 @@ public class ConfirmTrafficPurchaseCallback implements Callback {
         Long chatId = callbackQuery.getMessage().getChatId();
         Integer messageId = callbackQuery.getMessage().getMessageId();
 
-        if (parts.length != 2) {
+        if (parts.length != 2 && parts.length != 4) {
             sendUnknownError(telegramClient, chatId, messageId);
             return;
         }
@@ -59,9 +60,12 @@ public class ConfirmTrafficPurchaseCallback implements Callback {
         }
 
         try {
-            var purchase = trafficPackageService.buyTraffic(userService.accountId(userId),
-                    userService.subscriptionId(userId), UUID.randomUUID(), trafficGb,
-                    trafficPackageService.getTrafficPackageCostByGb(trafficGb));
+            var accountId = userService.accountId(userId);
+            var subscriptionId = userService.subscriptionId(userId);
+            var requestId = parts.length == 4 ? UUID.fromString(parts[3]) : UUID.randomUUID();
+            var price = parts.length == 4 ? Long.parseLong(parts[2])
+                    : trafficPackageService.getTrafficPackageByGb(accountId, trafficGb).getCost();
+            var purchase = trafficPackageService.buyTraffic(accountId, subscriptionId, requestId, trafficGb, price);
             if (purchase.status() == TrafficPurchase.Status.COMPLETED) {
                 sendSuccessMessage(telegramClient, chatId, messageId, trafficGb);
             } else {
@@ -71,6 +75,8 @@ public class ConfirmTrafficPurchaseCallback implements Callback {
             }
         } catch (InsufficientBalanceException e) {
             sendInsufficientBalanceMessage(telegramClient, chatId, messageId);
+        } catch (TrafficPurchaseConflictException e) {
+            sendPriceChanged(telegramClient, chatId, messageId, trafficGb);
         } catch (TrafficPackageNotFoundException e) {
             sendUnknownError(telegramClient, chatId, messageId);
         } catch (tg.configshop.telegram.SubscriptionSelectionException e) {
@@ -79,6 +85,15 @@ public class ConfirmTrafficPurchaseCallback implements Callback {
             e.printStackTrace();
             sendUnknownError(telegramClient, chatId, messageId);
         }
+    }
+
+    private void sendPriceChanged(TelegramClient client, Long chatId, Integer messageId, int trafficGb) {
+        var keyboard = InlineKeyboardMarkup.builder()
+                .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
+                        .text("Посмотреть новую цену")
+                        .callbackData(CallbackName.PREVIEW_TRAFFIC_PURCHASE.getCallbackName() + ":" + trafficGb).build()))
+                .build();
+        editMessage(client, chatId, messageId, "Цена изменилась. Подтвердите покупку по новой цене.", keyboard);
     }
 
     private void sendSuccessMessage(TelegramClient client, Long chatId, Integer messageId, int trafficGb) {
