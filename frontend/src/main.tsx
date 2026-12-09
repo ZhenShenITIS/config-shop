@@ -16,6 +16,7 @@ import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } fro
 import { restoreSession, useSession } from './api/http';
 import { AuthPage, ConfirmPage, MailPage, ResetPage } from './auth';
 import { DashboardPage, TelegramPage } from './dashboard';
+import { HistoryPage } from './history';
 import { Home, Layout } from './site';
 
 const theme = createTheme({
@@ -64,7 +65,7 @@ function RequireSession() {
   }
   if (session === 'anonymous') {
     const login = new URLSearchParams();
-    if (pathname === '/link-telegram.html') login.set('next', pathname);
+    if (pathname === '/link-telegram.html' || pathname === '/dashboard/history') login.set('next', pathname);
     const topUp = new URLSearchParams(search).get('topUp');
     if (pathname === '/dashboard' && topUp) login.set('topUp', topUp);
     return <Navigate to={{ pathname: '/login', search: login.toString() }} replace />;
@@ -96,6 +97,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="reset-password" element={<ResetPage />} />
               <Route element={<RequireSession />}>
                 <Route path="dashboard" element={<DashboardPage />} />
+                <Route path="dashboard/history" element={<HistoryPage />} />
                 <Route path="link-telegram.html" element={<TelegramPage />} />
               </Route>
               <Route path="*" element={<NotFound />} />

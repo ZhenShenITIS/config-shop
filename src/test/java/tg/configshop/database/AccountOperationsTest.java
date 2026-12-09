@@ -730,10 +730,21 @@ class AccountOperationsTest {
         var referrer = user(20);
         bean(ReferralService.class).createReferral(accountId(20), accountId(10));
         credit(buyer, 100);
-        balance.purchase(purchase(buyer,30));
-        var page = bean(OperationsService.class).getOperations(accountId(10),0,10);
+        balance.purchase(purchase(buyer, 30));
+        credit(referrer, 500);
+        var operations = bean(OperationsService.class);
+        var page = operations.getOperations(accountId(10), 0, 1);
         assertEquals(2, page.getTotalElements());
-        assertEquals(PurchaseType.DEVICE, page.getContent().getFirst().getPurchaseType());
+        assertEquals(2, page.getTotalPages());
+        var purchase = page.getContent().getFirst();
+        assertEquals(PurchaseType.DEVICE, purchase.getPurchaseType());
+        assertEquals(-30L, purchase.getAmount());
+        assertNotNull(purchase.getDate());
+        assertEquals(jdbc.queryForObject("select id from balance_log where type = 'DEVICE_PURCHASE'", UUID.class),
+                purchase.getId());
+        var deposit = operations.getOperations(accountId(10), 1, 1).getContent().getFirst();
+        assertEquals(100L, deposit.getAmount());
+        assertTrue(operations.getOperations(accountId(10), 2, 1).isEmpty());
         assertEquals(1, bean(ReferralService.class).getReferralsWithProfitAndLevel(accountId(20),0,15).getTotalElements());
         verifyNoInteractions(bean(PlategaClient.class));
     }

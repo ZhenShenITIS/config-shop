@@ -9,8 +9,10 @@ import tg.configshop.constants.WithdrawalStatus;
 import tg.configshop.constants.WithdrawalType;
 
 import java.time.Instant;
+import java.util.UUID;
 
 public interface OperationView {
+    UUID getId();
     Long getAmount();
     BalanceLogType getLedgerType();
     Instant getDate();

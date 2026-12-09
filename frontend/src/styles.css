@@ -271,6 +271,11 @@ form .crump-button[type="submit"] { min-height: 44px; }
   overflow-wrap: anywhere;
 }
 
+.history-list { list-style: none; margin: 0; padding: 0; }
+.history-row { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 14px 0; }
+.history-row + .history-row { border-top: 1px solid var(--crump-rule); }
+.history-amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
 .subscription-tabs { align-self: flex-start; max-width: 100%; overflow-x: auto; background: var(--crump-soft); }
 .subscription-tabs .mantine-SegmentedControl-label { white-space: nowrap; }
 .subscription-stats > div { padding: 18px; border-radius: 8px; background: var(--crump-soft); }

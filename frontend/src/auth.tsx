@@ -46,7 +46,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const topUp = search.get('topUp');
-  const nextPage = search.get('next') === '/link-telegram.html' ? '/link-telegram.html'
+  const next = search.get('next');
+  const nextPage = next === '/link-telegram.html' || next === '/dashboard/history' ? next
     : { pathname: '/dashboard', search: topUp ? new URLSearchParams({ topUp }).toString() : '' };
   const login = useLogin();
   const register = useRegister();

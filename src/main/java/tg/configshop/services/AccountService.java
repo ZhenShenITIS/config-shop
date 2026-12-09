@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tg.configshop.dto.AccountDetails;
+import tg.configshop.exceptions.AccountNotFoundException;
 import tg.configshop.model.Account;
 import tg.configshop.repositories.AccountRepository;
 import java.util.UUID;
@@ -25,6 +26,6 @@ public class AccountService {
     }
 
     public Account requireAccount(UUID accountId) {
-        return accounts.findById(accountId).orElseThrow(() -> new IllegalArgumentException("Account not found"));
+        return accounts.findById(accountId).orElseThrow(AccountNotFoundException::new);
     }
 }

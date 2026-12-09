@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Group, Loader, Paper, Progress, SegmentedControl, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Copy, ExternalLink, LogOut, Send, Wallet } from 'lucide-react';
+import { CalendarClock, Copy, ExternalLink, History, LogOut, Send, Wallet } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -139,8 +139,13 @@ function DashboardView({ account }: { account: Dashboard }) {
         <Wallet className="tile-icon" size={24} strokeWidth={1.75} aria-hidden="true" />
         <Title order={2} size="h4" mt="md">Баланс</Title>
         <Text className="balance-value">{rubles.format(account.balance)}</Text>
-        <TopUpAction renewalAmount={renewalTopUp?.amount} onRenewalClose={() => setRenewalTopUp(undefined)}
-          onRenewalCreated={attachTopUp} onConfirmed={resumeAfterTopUp} />
+        <Group align="flex-end" gap="sm">
+          <TopUpAction renewalAmount={renewalTopUp?.amount} onRenewalClose={() => setRenewalTopUp(undefined)}
+            onRenewalCreated={attachTopUp} onConfirmed={resumeAfterTopUp} />
+          <Button component={Link} to="/dashboard/history" variant="subtle" leftSection={<History size={17} />}>
+            История операций
+          </Button>
+        </Group>
       </Paper>
       <Paper className="dashboard-card" withBorder radius="lg">
         <Send className="tile-icon" size={24} strokeWidth={1.75} aria-hidden="true" />

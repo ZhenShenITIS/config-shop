@@ -106,6 +106,24 @@ paths:
               schema: { $ref: '#/components/schemas/Dashboard' }
         '401': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
+  /api/me/operations:
+    get:
+      operationId: getOperations
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: page
+          in: query
+          description: Zero-based page number. Each page contains up to 10 operations.
+          schema: { type: integer, minimum: 0, maximum: 214748364, default: 0 }
+      responses:
+        '200':
+          description: Balance operations of the authenticated account, newest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperationHistoryPage' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
   /api/me/subscriptions/{id}:
     get:
       operationId: getSubscription
@@ -414,6 +432,32 @@ components:
             required: [id]
             properties:
               id: { type: string, format: uuid }
+    OperationHistoryPage:
+      type: object
+      required: [items, page, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OperationHistoryItem' }
+        page: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+    OperationHistoryItem:
+      type: object
+      required: [id, type, amount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        type:
+          type: string
+          enum: [SUBSCRIPTION_PURCHASE, TRAFFIC_PURCHASE, DEVICE_PURCHASE, TOP_UP_EXTERNAL, ADMIN, TOP_UP_REFERRAL, TOP_UP_PROMO_CODE, WITHDRAWAL, WITHDRAWAL_REJECT]
+        amount: { type: integer, format: int64, description: Signed balance change in rubles }
+        createdAt: { type: string, format: date-time }
+        durationDays: { type: integer, nullable: true }
+        trafficGb: { type: integer, nullable: true }
+        deviceCount: { type: integer, nullable: true }
+        withdrawalStatus:
+          type: string
+          nullable: true
+          enum: [REJECTED, DONE, IN_PROGRESS, null]
     SubscriptionDetails:
       type: object
       required: [id, expiresAt, active, usedTrafficGb, trafficLimitGb, connectionUrl]

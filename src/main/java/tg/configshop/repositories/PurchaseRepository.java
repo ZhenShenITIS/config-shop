@@ -7,7 +7,7 @@ import tg.configshop.model.Purchase;
 import java.util.UUID;
 public interface PurchaseRepository extends JpaRepository<Purchase, UUID> {
     @Query(value = """
-        SELECT l.amount AS amount, l.type AS ledgerType, l.created_at AS date,
+        SELECT l.id AS id, l.amount AS amount, l.type AS ledgerType, l.created_at AS date,
           CASE WHEN l.purchase_id IS NOT NULL THEN 'PURCHASE'
                WHEN l.withdrawal_id IS NOT NULL AND l.type = 'WITHDRAWAL' THEN 'WITHDRAW'
                ELSE 'TOP_UP' END AS operationType,

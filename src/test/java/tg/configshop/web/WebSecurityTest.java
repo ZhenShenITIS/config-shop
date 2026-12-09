@@ -14,6 +14,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
@@ -24,18 +27,22 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tg.configshop.alerting.AlertService;
+import tg.configshop.constants.BalanceLogType;
 import tg.configshop.constants.SubscriptionChangeStatus;
+import tg.configshop.dto.OperationView;
 import tg.configshop.dto.PaymentLimits;
 import tg.configshop.dto.PlategaCallback;
 import tg.configshop.dto.RenewalOperation;
 import tg.configshop.dto.RenewalTerms;
 import tg.configshop.dto.TopUpView;
+import tg.configshop.exceptions.AccountNotFoundException;
 import tg.configshop.external_api.remnawave.webhook.InvalidRemnawaveWebhookSignatureException;
 import tg.configshop.external_api.remnawave.webhook.RemnawaveWebhookController;
 import tg.configshop.external_api.remnawave.webhook.RemnawaveWebhookVerificationService;
 import tg.configshop.model.WebUser;
 import tg.configshop.repositories.WebUserRepository;
 import tg.configshop.services.ExternalTrafficService;
+import tg.configshop.services.OperationsService;
 import tg.configshop.services.PaymentService;
 import tg.configshop.services.PlategaCallbackService;
 import tg.configshop.services.YooKassaNotificationService;
@@ -74,7 +81,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({WebSecurityConfig.class, WebJwtAuthenticationConverter.class, RemnawaveWebhookController.class,
         WebhookController.class, TelegramWebhookSecret.class, WebSecurityTest.TestRoutes.class,
-        PlategaWebhookController.class, YooKassaWebhookController.class, WebTopUpController.class, WebRenewalController.class, WebAuthExceptionHandler.class})
+        PlategaWebhookController.class, YooKassaWebhookController.class, WebTopUpController.class,
+        WebRenewalController.class, WebOperationsController.class, WebAuthExceptionHandler.class})
 @ActiveProfiles("dev")
 class WebSecurityTest {
     static final String SECRET_BASE64 = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZg==";
@@ -93,6 +101,7 @@ class WebSecurityTest {
     @MockitoBean YooKassaNotificationService yooKassaCallbacks;
     @MockitoBean PaymentService payments;
     @MockitoBean SubscriptionChangeService renewals;
+    @MockitoBean OperationsService operations;
 
     @BeforeEach
     void user() {
@@ -202,6 +211,59 @@ class WebSecurityTest {
         mvc.perform(get(path + "/" + operation).header(HttpHeaders.AUTHORIZATION, authorization))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("renewal_not_found"));
         verify(renewals).renewalStatus(operation, ACCOUNT_ID, subscription);
+    }
+
+    @Test
+    void historyRequiresAuthenticationAndValidPage() throws Exception {
+        String path = "/api/me/operations";
+        String authorization = "Bearer " + sign(validClaims().build());
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        for (String page : List.of("-1", "abc", "214748365")) {
+            mvc.perform(get(path).param("page", page).header(HttpHeaders.AUTHORIZATION, authorization))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_request"));
+        }
+        verifyNoInteractions(operations);
+    }
+
+    @Test
+    void historyUsesTheVerifiedAccountAndMapsThePage() throws Exception {
+        var item = mock(OperationView.class);
+        var operationId = UUID.randomUUID();
+        when(item.getId()).thenReturn(operationId);
+        when(item.getLedgerType()).thenReturn(BalanceLogType.TRAFFIC_PURCHASE);
+        when(item.getAmount()).thenReturn(-50L);
+        when(item.getDate()).thenReturn(VERIFIED_AT);
+        when(item.getTrafficGb()).thenReturn(10);
+        when(operations.getOperations(ACCOUNT_ID, 1, 10))
+                .thenReturn(new PageImpl<>(List.of(item), PageRequest.of(1, 10), 11));
+
+        String authorization = "Bearer " + sign(validClaims().build());
+        mvc.perform(get("/api/me/operations").header(HttpHeaders.AUTHORIZATION, authorization)
+                        .param("page", "1").param("accountId", UUID.randomUUID().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(operationId.toString()))
+                .andExpect(jsonPath("$.items[0].type").value("TRAFFIC_PURCHASE"))
+                .andExpect(jsonPath("$.items[0].amount").value(-50))
+                .andExpect(jsonPath("$.items[0].createdAt").value(VERIFIED_AT.toString()))
+                .andExpect(jsonPath("$.items[0].trafficGb").value(10));
+        verify(operations).getOperations(ACCOUNT_ID, 1, 10);
+
+        when(operations.getOperations(ACCOUNT_ID, 0, 10)).thenReturn(Page.empty(PageRequest.of(0, 10)));
+        mvc.perform(get("/api/me/operations").header(HttpHeaders.AUTHORIZATION, authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.totalPages").value(0))
+                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    void historyRequestsSessionRefreshIfTheAccountWasMergedAfterAuthentication() throws Exception {
+        when(operations.getOperations(ACCOUNT_ID, 0, 10)).thenThrow(new AccountNotFoundException());
+        mvc.perform(get("/api/me/operations").header(HttpHeaders.AUTHORIZATION,
+                        "Bearer " + sign(validClaims().build())))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error").value("unauthorized"));
     }
 
     @Test
