@@ -5,6 +5,10 @@ import tg.configshop.external_api.pay.dto.PaymentStatusResponse;
 
 import tg.configshop.exceptions.subscription.InsufficientBalanceException;
 import tg.configshop.exceptions.promocode.PromoCodeEndedException;
+import tg.configshop.exceptions.promocode.PromoCodeNotFoundException;
+import tg.configshop.exceptions.promocode.PromoSubscriptionRequiredException;
+import tg.configshop.exceptions.subscription.SubscriptionAccessException;
+import tg.configshop.exceptions.subscription.SubscriptionChangeInProgressException;
 import tg.configshop.exceptions.promocode.PromoCodeAlreadyUsedException;
 
 import jakarta.persistence.EntityManagerFactory;
@@ -45,6 +49,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import tg.configshop.constants.*;
 import tg.configshop.dto.PaymentView;
 import tg.configshop.dto.PlategaCallback;
+import tg.configshop.dto.PromoActivation.AccessDays;
 import tg.configshop.dto.RenewalTerms;
 import tg.configshop.dto.TopUpView;
 import tg.configshop.dto.WithdrawalRequest;
@@ -70,6 +75,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -695,6 +701,89 @@ class AccountOperationsTest {
         assertEquals(1, bean(PromoCodeUseRepository.class).count());
         assertEquals(1, bean(PromoCodeRepository.class).findByCode("PROMO").orElseThrow().getCurrentUses());
     }
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void accessDaysExtendOnlySelectedSubscriptionAndRecoverAfterTimeout(boolean expired) {
+        UUID owner = accountId(10);
+        var selected = bean(RemnawaveSubscriptionRepository.class).saveAndFlush(
+                RemnawaveSubscription.builder().account(buyer.getAccount()).remnawaveId(501L).build());
+        var panel = bean(RemnawaveClient.class);
+        var remoteExpiry = new AtomicReference<>(
+                Instant.parse(expired ? "2020-01-01T00:00:00Z" : "2090-01-01T00:00:00Z"));
+        var initialExpiry = remoteExpiry.get();
+        when(panel.getUser(selected.remnawaveRef())).thenAnswer(call -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            return RemnawaveUserResponse.builder().id(501L).expireAt(remoteExpiry.get()).build();
+        });
+        when(panel.updateSubscription(eq(selected.remnawaveRef()), any(), isNull())).thenAnswer(call -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            remoteExpiry.set(call.getArgument(1));
+            throw new ResourceAccessException("timeout after applying");
+        });
+        jdbc.update("insert into promo_codes(code, access_days, max_uses) values ('FREE11', 11, 1)");
+
+        var promos = bean(PromoCodeService.class);
+        var activation = assertInstanceOf(AccessDays.class,
+                promos.activateRegularPromoCode(" free11 ", owner, selected.getId()));
+        assertEquals(11, activation.days());
+        assertEquals(AccessDays.Status.PENDING, activation.status());
+        assertEquals(activation, promos.activateRegularPromoCode("FREE11", owner, selected.getId()));
+        assertThrows(PromoCodeAlreadyUsedException.class,
+                () -> promos.activateRegularPromoCode("FREE11", owner, buyer.getSubscription().getId()));
+        assertTrue(promos.activationStatus(activation.operationId(), UUID.randomUUID()).isEmpty());
+        assertTrue(bean(SubscriptionChangeService.class)
+                .renewalStatus(activation.operationId(), owner, selected.getId()).isEmpty());
+        assertThrows(SubscriptionChangeInProgressException.class, () -> bean(SubscriptionChangeService.class)
+                .renew(UUID.randomUUID(), owner, selected.getId(), 30, 2));
+        verifyNoInteractions(panel);
+
+        long bonusSeconds = 11 * 86400L;
+        var earliestExpiry = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS).plusSeconds(bonusSeconds);
+        var worker = bean(SubscriptionChangeWorker.class);
+        worker.retryPending();
+        var target = remoteExpiry.get();
+        if (expired) {
+            assertFalse(target.isBefore(earliestExpiry));
+            assertFalse(target.isAfter(Instant.now().plusSeconds(bonusSeconds)));
+        } else {
+            assertEquals(initialExpiry.plusSeconds(bonusSeconds), target);
+        }
+        assertEquals(AccessDays.Status.PENDING, promos.activationStatus(activation.operationId(), owner).orElseThrow().status());
+
+        jdbc.update("update subscription_changes set next_attempt_at = now() where id = ?", activation.operationId());
+        worker.retryPending();
+        assertEquals(AccessDays.Status.APPLIED, promos.activationStatus(activation.operationId(), owner).orElseThrow().status());
+        verify(panel).updateSubscription(selected.remnawaveRef(), target, null);
+        verify(panel, never()).getUser(buyer.getSubscription().remnawaveRef());
+        verify(bean(tg.configshop.quartz.services.SchedulerService.class))
+                .rescheduleSubscriptionNotifications(owner, selected.getId(), target);
+        assertEquals(0, bean(PurchaseRepository.class).count());
+        assertEquals(0, bean(BalanceLogRepository.class).count());
+        assertEquals(1, bean(PromoCodeUseRepository.class).count());
+        assertEquals(1, bean(PromoCodeRepository.class).findByCode("FREE11").orElseThrow().getCurrentUses());
+    }
+
+    @Test void failedDaysActivationDoesNotConsumeUseAndWebLeavesReferralCodesAlone() {
+        var other = user(20);
+        UUID owner = accountId(10);
+        UUID ownSubscription = buyer.getSubscription().getId();
+        jdbc.update("insert into promo_codes(code, access_days, max_uses) values ('DAYS', 7, 1), ('SECOND', 3, 1)");
+        bean(ReferralService.class).createReferralCode(other.getAccount().getId(), "REFERRAL");
+        var promos = bean(PromoCodeService.class);
+        assertThrows(PromoSubscriptionRequiredException.class, () -> promos.activateRegularPromoCode("DAYS", owner, null));
+        assertThrows(SubscriptionAccessException.class,
+                () -> promos.activateRegularPromoCode("DAYS", owner, other.getSubscription().getId()));
+        assertThrows(PromoCodeNotFoundException.class, () -> promos.activateRegularPromoCode("REFERRAL", owner, ownSubscription));
+        assertEquals(0, bean(PromoCodeUseRepository.class).count());
+
+        promos.activatePromoCode("DAYS", owner, ownSubscription);
+        assertThrows(PromoCodeEndedException.class,
+                () -> promos.activatePromoCode("DAYS", other.getAccount().getId(), other.getSubscription().getId()));
+        assertThrows(SubscriptionChangeInProgressException.class,
+                () -> promos.activateRegularPromoCode("SECOND", owner, ownSubscription));
+        assertEquals(1, bean(PromoCodeUseRepository.class).count());
+        assertEquals(0, bean(PromoCodeRepository.class).findByCode("SECOND").orElseThrow().getCurrentUses());
+    }
+
     @Test void concurrentLastPromoUseIsGrantedOnce() throws Exception {
         user(20);
         bean(PromoCodeRepository.class).saveAndFlush(PromoCode.builder().code("LAST").amount(100L).maxUses(1).build());

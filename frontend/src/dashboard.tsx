@@ -11,6 +11,7 @@ import {
 import { ApiError, setSession, withSessionLock } from './api/http';
 import { AuthCard, ErrorAlert } from './auth';
 import { loadRenewalDrafts, RenewalDialog, storeRenewalDrafts, type RenewalDraft } from './renewal';
+import { PromoCodeAction } from './promo-code';
 import { TopUpAction } from './top-up';
 
 const rubles = new Intl.NumberFormat('ru-RU', {
@@ -171,6 +172,7 @@ function DashboardView({ account }: { account: Dashboard }) {
           ? <SubscriptionView key={subscription.id} id={subscription.id}
               hasRenewal={Boolean(drafts[subscription.id]?.attempt)} renew={() => openRenewal(subscription.id)} />
           : <Text c="dimmed">У вас пока нет подписок.</Text>}
+        <PromoCodeAction subscriptionId={subscription?.id} />
       </Stack>
     </Paper>
     {account.subscriptions.map(({ id }, index) => drafts[id] && (

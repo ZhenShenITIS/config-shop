@@ -19,3 +19,5 @@ databaseChangeLog:
       file: db/changelog/changes/009-web-renewal-terms.sql
   - include:
       file: db/changelog/changes/010-yookassa.sql
+  - include:
+      file: db/changelog/changes/011-promo-access-days.sql

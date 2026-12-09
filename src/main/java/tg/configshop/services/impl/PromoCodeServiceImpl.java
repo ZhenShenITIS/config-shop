@@ -8,12 +8,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tg.configshop.constants.TopUpSource;
+import tg.configshop.dto.PromoActivation;
 import tg.configshop.exceptions.promocode.CyclicReferralException;
 import tg.configshop.exceptions.promocode.InvalidSymbolsPromoException;
 import tg.configshop.exceptions.promocode.PromoCodeAlreadyExistException;
 import tg.configshop.exceptions.promocode.PromoCodeAlreadyUsedException;
 import tg.configshop.exceptions.promocode.PromoCodeEndedException;
 import tg.configshop.exceptions.promocode.PromoCodeNotFoundException;
+import tg.configshop.exceptions.promocode.PromoSubscriptionRequiredException;
 import tg.configshop.exceptions.promocode.ReferralPromoCodeAlreadyUsedException;
 import tg.configshop.exceptions.promocode.SelfReferralException;
 import tg.configshop.exceptions.promocode.TooManyReferralPromoException;
@@ -25,9 +27,13 @@ import tg.configshop.repositories.PromoCodeUseRepository;
 import tg.configshop.repositories.ReferralRepository;
 import tg.configshop.services.PromoCodeService;
 import tg.configshop.services.ReferralService;
+import tg.configshop.services.SubscriptionChangeService;
 import tg.configshop.util.StringUtil;
 
 import java.time.Instant;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -38,26 +44,67 @@ public class PromoCodeServiceImpl implements PromoCodeService {
     private final BalanceService balanceService;
     private final AccountRepository accountRepository;
     private final ReferralRepository referralRepository;
+    private final SubscriptionChangeService subscriptionChanges;
 
     private final int MAX_USES_REFERRAL_CODE = 10000;
     private final long AMOUNT_REFERRAL_CODE = 100;
 
     @Override
     @Transactional
-    public void activatePromoCode(String code, java.util.UUID accountId) {
+    public PromoActivation activatePromoCode(String code, UUID accountId) {
+        return activate(code, accountId, null, true);
+    }
 
-        PromoCode promoCode = getPromoCode(code.toUpperCase().trim());
+    @Override
+    @Transactional
+    public PromoActivation activatePromoCode(String code, UUID accountId, UUID subscriptionId) {
+        return activate(code, accountId, subscriptionId, true);
+    }
 
+    @Override
+    @Transactional
+    public PromoActivation activateRegularPromoCode(String code, UUID accountId, UUID subscriptionId) {
+        return activate(code, accountId, subscriptionId, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PromoActivation.AccessDays> activationStatus(UUID operationId, UUID accountId) {
+        return subscriptionChanges.promoStatus(operationId, accountId);
+    }
+
+    private PromoActivation activate(String code, UUID accountId, UUID subscriptionId, boolean allowReferral) {
         Account user = accountRepository.findByIdWithLock(accountId).orElseThrow();
-
+        PromoCode promoCode = getPromoCode(code.trim().toUpperCase(Locale.ROOT));
+        if (promoCode.getIsReferral() && !allowReferral) {
+            throw new PromoCodeNotFoundException();
+        }
+        if (promoCode.getAccessDays() != null) {
+            return activateDays(promoCode, user, subscriptionId);
+        }
         checkReferralConditions(promoCode, user);
-
         checkBasicConditions(promoCode, user);
-
-        usePromoCode(promoCode, user);
-
+        createTopUp(promoCode, user);
+        recordUse(promoCode, user);
         setReferralIfPromoIsReferral(promoCode, user);
+        return new PromoActivation.Balance(promoCode.getAmount());
+    }
 
+    private PromoActivation.AccessDays activateDays(PromoCode promoCode, Account user, UUID subscriptionId) {
+        if (subscriptionId == null) {
+            throw new PromoSubscriptionRequiredException();
+        }
+        var previousUse = promoCodeUseRepository.findByPromoCodeAndAccount(promoCode, user);
+        if (previousUse.isPresent()) {
+            return subscriptionChanges.promoStatus(previousUse.get().getId(), user.getId())
+                    .filter(result -> result.subscriptionId().equals(subscriptionId))
+                    .orElseThrow(PromoCodeAlreadyUsedException::new);
+        }
+        checkUseLimit(promoCode);
+        // Share the activation ID with the queued extension. Account merges can remove duplicate use records.
+        var use = recordUse(promoCode, user);
+        return subscriptionChanges.reservePromo(use.getId(), user.getId(), subscriptionId, promoCode.getId(),
+                promoCode.getAccessDays());
     }
 
     @Override
@@ -121,11 +168,15 @@ public class PromoCodeServiceImpl implements PromoCodeService {
     }
 
     private void checkBasicConditions(PromoCode promoCode, Account user) {
-        if (promoCode.getMaxUses() != null && promoCode.getCurrentUses() >= promoCode.getMaxUses()) {
-            throw new PromoCodeEndedException();
-        }
+        checkUseLimit(promoCode);
         if (promoCodeUseRepository.existsByPromoCodeAndAccount(promoCode, user)) {
             throw new PromoCodeAlreadyUsedException();
+        }
+    }
+
+    private void checkUseLimit(PromoCode promoCode) {
+        if (promoCode.getMaxUses() != null && promoCode.getCurrentUses() >= promoCode.getMaxUses()) {
+            throw new PromoCodeEndedException();
         }
     }
 
@@ -133,17 +184,6 @@ public class PromoCodeServiceImpl implements PromoCodeService {
         if (promoCode.getIsReferral() && promoCode.getReferrer() != null) {
             referralService.createReferral(promoCode.getReferrer().getId(), account.getId());
         }
-    }
-
-    private void usePromoCode (PromoCode promoCode, Account user) {
-
-
-        createTopUp(promoCode, user);
-
-        increaseUseCountOfPromoCode(promoCode, user);
-
-        createPromoCodeUsage(promoCode, user);
-
     }
 
     private void createTopUp (PromoCode promoCode, Account user) {
@@ -157,18 +197,12 @@ public class PromoCodeServiceImpl implements PromoCodeService {
         balanceService.credit(topUp);
     }
 
-    private void increaseUseCountOfPromoCode (PromoCode promoCode, Account user) {
+    private PromoCodeUse recordUse(PromoCode promoCode, Account user) {
         promoCode.setCurrentUses(promoCode.getCurrentUses() + 1);
-        promoCodeRepository.save(promoCode);
-    }
-
-    private void createPromoCodeUsage (PromoCode promoCode, Account user) {
-        PromoCodeUse usage = PromoCodeUse.builder()
+        return promoCodeUseRepository.save(PromoCodeUse.builder()
                 .promoCode(promoCode)
                 .account(user)
-                .createdAt(Instant.now())
-                .build();
-        promoCodeUseRepository.save(usage);
+                .build());
     }
 
 

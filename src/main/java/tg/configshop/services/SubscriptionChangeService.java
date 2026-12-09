@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import tg.configshop.constants.PurchaseType;
 import tg.configshop.constants.SubscriptionChangeStatus;
+import tg.configshop.dto.PromoActivation.AccessDays;
 import tg.configshop.dto.RenewalOperation;
 import tg.configshop.dto.RenewalOptions;
 import tg.configshop.dto.RenewalTerms;
@@ -119,7 +120,7 @@ public class SubscriptionChangeService {
                     changes.reserveRenewal(id, subscriptionId, days, devices, price, expectedExpiry, Instant.now());
                     existing = changes.findById(id).orElseThrow();
                 }
-                if (!existing.getSubscriptionId().equals(subscriptionId) || existing.getDays() != days
+                if (existing.getPromoCodeId() != null || !existing.getSubscriptionId().equals(subscriptionId) || existing.getDays() != days
                         || existing.getDevices() != devices || !Objects.equals(existing.getExpectedExpiry(), expectedExpiry)
                         || (terms != null && existing.getPrice() != terms.price())) {
                     throw new SubscriptionChangeConflictException();
@@ -130,6 +131,21 @@ public class SubscriptionChangeService {
         } finally {
             lock.unlock();
         }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public AccessDays reservePromo(UUID id, UUID accountId, UUID subscriptionId, UUID promoCodeId, int days) {
+        var subscription = lockOwner(accountId, subscriptionId);
+        apiVersion.select(subscription.remnawaveRef());
+        requireNoActiveChange(subscriptionId);
+        var change = new SubscriptionChange(id, subscriptionId, days, 0, 0);
+        change.setPromoCodeId(promoCodeId);
+        return promoResult(changes.save(change));
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<AccessDays> promoStatus(UUID id, UUID accountId) {
+        return changes.findOwnedPromo(id, accountId).map(SubscriptionChangeService::promoResult);
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -173,7 +189,7 @@ public class SubscriptionChangeService {
             boolean preparedNow = change.getStatus() == PREPARING;
             if (preparedNow) {
                 var current = readPanel(subscription);
-                change = prepareRenewal(change, current);
+                change = prepareExtension(change, current);
             }
             if (change.getStatus() == APPLYING) {
                 change = apply(change, subscription, preparedNow);
@@ -190,7 +206,7 @@ public class SubscriptionChangeService {
         }
     }
 
-    private SubscriptionChange prepareRenewal(SubscriptionChange change, RemnawaveUserResponse current) {
+    private SubscriptionChange prepareExtension(SubscriptionChange change, RemnawaveUserResponse current) {
         try {
             return transaction.execute(tx -> {
                 var stored = changes.findById(change.getId()).orElseThrow();
@@ -205,8 +221,11 @@ public class SubscriptionChangeService {
                 }
                 Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
                 var expiry = currentExpiry.isAfter(now) ? currentExpiry : now;
-                return debit(stored, subscription, current, expiry.plus(stored.getDays(), ChronoUnit.DAYS),
-                        stored.getDevices());
+                var target = expiry.plus(stored.getDays(), ChronoUnit.DAYS);
+                if (stored.getPromoCodeId() != null) {
+                    return prepareApplication(stored, current, target, null);
+                }
+                return debit(stored, subscription, current, target, stored.getDevices());
             });
         } catch (InsufficientBalanceException e) {
             return setStatus(change.getId(), INSUFFICIENT_BALANCE);
@@ -231,11 +250,16 @@ public class SubscriptionChangeService {
                 : builder.purchaseType(PurchaseType.DEVICE).deviceCount(change.getDevices()).build();
         balance.purchase(purchase);
         // The ledger write flushes JPA. Set all fields of the paid operation together after it.
+        change.setPurchaseId(purchase.getId());
+        return prepareApplication(change, current, targetExpiry, targetDevices);
+    }
+
+    private SubscriptionChange prepareApplication(SubscriptionChange change, RemnawaveUserResponse current,
+                                                  Instant targetExpiry, Integer targetDevices) {
         change.setPreviousExpiry(current.expireAt().truncatedTo(ChronoUnit.MILLIS));
-        change.setPreviousDevices(deviceLimit(current));
+        change.setPreviousDevices(targetDevices == null ? null : deviceLimit(current));
         change.setTargetExpiry(targetExpiry.truncatedTo(ChronoUnit.MILLIS));
         change.setTargetDevices(targetDevices);
-        change.setPurchaseId(purchase.getId());
         change.setStatus(APPLYING);
         change.setNextAttemptAt(Instant.now());
         change.setAttempts(0);
@@ -276,10 +300,10 @@ public class SubscriptionChangeService {
         return current;
     }
 
-    private static boolean matches(RemnawaveUserResponse current, Instant expiry, int devices) {
+    private static boolean matches(RemnawaveUserResponse current, Instant expiry, Integer devices) {
         return current != null && current.expireAt() != null
                 && current.expireAt().truncatedTo(ChronoUnit.MILLIS).equals(expiry.truncatedTo(ChronoUnit.MILLIS))
-                && deviceLimit(current) == devices;
+                && (devices == null || deviceLimit(current) == devices);
     }
 
     private static int deviceLimit(RemnawaveUserResponse current) {
@@ -335,6 +359,12 @@ public class SubscriptionChangeService {
 
     private static SubscriptionChangeResult result(SubscriptionChange change) {
         return new SubscriptionChangeResult(change.getId(), change.getPrice(), change.getStatus());
+    }
+
+    private static AccessDays promoResult(SubscriptionChange change) {
+        var status = change.isExpiryConfirmed() ? AccessDays.Status.APPLIED
+                : change.getStatus() == MANUAL_REVIEW ? AccessDays.Status.MANUAL_REVIEW : AccessDays.Status.PENDING;
+        return new AccessDays(change.getId(), change.getSubscriptionId(), change.getDays(), status);
     }
 
     private static RenewalOperation renewalOperation(SubscriptionChange change) {

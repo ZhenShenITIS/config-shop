@@ -30,6 +30,7 @@ public class PromoCode {
     @Column(unique = true, nullable = false)
     private String code;
     private Long amount;
+    private Integer accessDays;
     private Integer maxUses;
     @Builder.Default
     private Integer currentUses = 0;

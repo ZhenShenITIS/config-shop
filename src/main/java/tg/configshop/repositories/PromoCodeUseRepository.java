@@ -10,6 +10,7 @@ import tg.configshop.model.PromoCodeUse;
 import java.util.Optional;
 
 public interface PromoCodeUseRepository extends JpaRepository<PromoCodeUse, UUID> {
+    Optional<PromoCodeUse> findByPromoCodeAndAccount(PromoCode promoCode, Account account);
     boolean existsByPromoCodeAndAccount(PromoCode promoCode, Account account);
     boolean existsByAccountAndPromoCode_IsReferralTrue(Account account);
 

@@ -190,6 +190,35 @@ paths:
         '200': { $ref: '#/components/responses/RenewalOperation' }
         '404': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
+  /api/me/promo-activations:
+    post:
+      operationId: activatePromoCode
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PromoActivationRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/PromoActivation' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/me/promo-activations/{operationId}:
+    get:
+      operationId: getPromoActivation
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { $ref: '#/components/responses/PromoActivation' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
   /api/me/top-ups/options:
     get:
       operationId: getTopUpOptions
@@ -255,6 +284,11 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/RenewalOperation' }
+    PromoActivation:
+      description: Balance credit or the current state of a promo access extension
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/PromoActivation' }
     TopUp:
       description: The current state of the payment attempt
       content:
@@ -318,6 +352,26 @@ components:
         charged: { type: boolean }
         expiresAt: { type: string, format: date-time, nullable: true }
         supportUrl: { type: string, format: uri, nullable: true }
+    PromoActivationRequest:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 255 }
+        subscriptionId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The selected subscription, required for codes that grant access days.
+    PromoActivation:
+      type: object
+      required: [reward, status]
+      properties:
+        reward: { type: string, enum: [BALANCE, ACCESS_DAYS] }
+        status: { type: string, enum: [PENDING, APPLIED, MANUAL_REVIEW] }
+        amount: { type: integer, format: int64, nullable: true }
+        days: { type: integer, minimum: 1, nullable: true }
+        operationId: { type: string, format: uuid, nullable: true }
+        subscriptionId: { type: string, format: uuid, nullable: true }
     TopUpRequest:
       type: object
       required: [id, amount, paymentMethod]

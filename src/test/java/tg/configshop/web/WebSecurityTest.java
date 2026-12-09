@@ -32,6 +32,7 @@ import tg.configshop.constants.SubscriptionChangeStatus;
 import tg.configshop.dto.OperationView;
 import tg.configshop.dto.PaymentLimits;
 import tg.configshop.dto.PlategaCallback;
+import tg.configshop.dto.PromoActivation.AccessDays;
 import tg.configshop.dto.RenewalOperation;
 import tg.configshop.dto.RenewalTerms;
 import tg.configshop.dto.TopUpView;
@@ -45,6 +46,7 @@ import tg.configshop.services.ExternalTrafficService;
 import tg.configshop.services.OperationsService;
 import tg.configshop.services.PaymentService;
 import tg.configshop.services.PlategaCallbackService;
+import tg.configshop.services.PromoCodeService;
 import tg.configshop.services.YooKassaNotificationService;
 import org.springframework.web.client.ResourceAccessException;
 import tg.configshop.services.SubscriptionChangeService;
@@ -82,7 +84,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({WebSecurityConfig.class, WebJwtAuthenticationConverter.class, RemnawaveWebhookController.class,
         WebhookController.class, TelegramWebhookSecret.class, WebSecurityTest.TestRoutes.class,
         PlategaWebhookController.class, YooKassaWebhookController.class, WebTopUpController.class,
-        WebRenewalController.class, WebOperationsController.class, WebAuthExceptionHandler.class})
+        WebRenewalController.class, WebOperationsController.class, WebPromoCodeController.class, WebAuthExceptionHandler.class})
 @ActiveProfiles("dev")
 class WebSecurityTest {
     static final String SECRET_BASE64 = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZg==";
@@ -102,6 +104,7 @@ class WebSecurityTest {
     @MockitoBean PaymentService payments;
     @MockitoBean SubscriptionChangeService renewals;
     @MockitoBean OperationsService operations;
+    @MockitoBean PromoCodeService promoCodes;
 
     @BeforeEach
     void user() {
@@ -181,6 +184,35 @@ class WebSecurityTest {
                 .andExpect(status().isOk()).andExpect(content().string(""));
         verify(paymentCallbacks).applyCallback(callback);
         mvc.perform(get("/api/webhooks/platega")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void promoActivationUsesBearerAccountForRedemptionAndStatus() throws Exception {
+        String path = "/api/me/promo-activations";
+        UUID subscription = UUID.randomUUID(), operation = UUID.randomUUID();
+        var pending = new AccessDays(operation, subscription, 7, AccessDays.Status.PENDING);
+        String body = """
+                {"code":"FREE7","subscriptionId":"%s","accountId":"%s"}
+                """.formatted(subscription, UUID.randomUUID());
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get(path + "/" + operation)).andExpect(status().isUnauthorized());
+        verifyNoInteractions(promoCodes);
+
+        String bearer = "Bearer " + sign(validClaims().build());
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\" \"}")
+                        .header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_request"));
+        verifyNoInteractions(promoCodes);
+        when(promoCodes.activateRegularPromoCode("FREE7", ACCOUNT_ID, subscription)).thenReturn(pending);
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body).header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reward").value("ACCESS_DAYS"))
+                .andExpect(jsonPath("$.operationId").value(operation.toString()));
+        when(promoCodes.activationStatus(operation, ACCOUNT_ID)).thenReturn(Optional.of(
+                new AccessDays(operation, subscription, 7, AccessDays.Status.APPLIED)));
+        mvc.perform(get(path + "/" + operation).header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPLIED"))
+                .andExpect(jsonPath("$.days").value(7));
     }
 
     @Test

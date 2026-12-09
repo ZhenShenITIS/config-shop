@@ -26,11 +26,18 @@ public interface SubscriptionChangeRepository extends JpaRepository<Subscription
 
     @Query("""
             SELECT change FROM SubscriptionChange change, RemnawaveSubscription subscription
-            WHERE change.id = :id AND change.days > 0
+            WHERE change.id = :id AND change.days > 0 AND change.promoCodeId IS NULL
               AND change.subscriptionId = :subscriptionId AND subscription.id = change.subscriptionId
               AND subscription.account.id = :accountId
             """)
     Optional<SubscriptionChange> findOwnedRenewal(UUID id, UUID subscriptionId, UUID accountId);
+
+    @Query("""
+            SELECT change FROM SubscriptionChange change, RemnawaveSubscription subscription
+            WHERE change.id = :id AND change.promoCodeId IS NOT NULL
+              AND subscription.id = change.subscriptionId AND subscription.account.id = :accountId
+            """)
+    Optional<SubscriptionChange> findOwnedPromo(UUID id, UUID accountId);
 
     @Query("""
             SELECT change FROM SubscriptionChange change

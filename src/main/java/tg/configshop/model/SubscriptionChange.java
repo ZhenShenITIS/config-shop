@@ -28,6 +28,7 @@ public class SubscriptionChange {
     @Enumerated(EnumType.STRING)
     private SubscriptionChangeStatus status;
     private UUID purchaseId;
+    private UUID promoCodeId;
     private Instant expectedExpiry;
     private Instant previousExpiry;
     private Integer previousDevices;

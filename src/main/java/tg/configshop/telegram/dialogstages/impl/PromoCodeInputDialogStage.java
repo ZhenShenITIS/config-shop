@@ -1,6 +1,7 @@
 package tg.configshop.telegram.dialogstages.impl;
 
 import lombok.RequiredArgsConstructor;
+import tg.configshop.telegram.SubscriptionSelectionException;
 import tg.configshop.telegram.TelegramUserService;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
@@ -15,16 +16,21 @@ import tg.configshop.constants.ButtonText;
 import tg.configshop.constants.CallbackName;
 import tg.configshop.constants.DialogStageName;
 import tg.configshop.constants.MessageText;
+import tg.configshop.dto.PromoActivation;
 import tg.configshop.exceptions.promocode.CyclicReferralException;
 import tg.configshop.exceptions.promocode.PromoCodeAlreadyUsedException;
 import tg.configshop.exceptions.promocode.PromoCodeEndedException;
 import tg.configshop.exceptions.promocode.PromoCodeNotFoundException;
+import tg.configshop.exceptions.promocode.PromoSubscriptionRequiredException;
 import tg.configshop.exceptions.promocode.ReferralPromoCodeAlreadyUsedException;
 import tg.configshop.exceptions.promocode.SelfReferralException;
+import tg.configshop.exceptions.subscription.SubscriptionChangeInProgressException;
 import tg.configshop.repositories.UserStateRepository;
 import tg.configshop.services.PromoCodeService;
 import tg.configshop.telegram.callbacks.impl.other.BackToMenuCallback;
 import tg.configshop.telegram.dialogstages.DialogStage;
+
+import java.util.UUID;
 
 @RequiredArgsConstructor
 @Component
@@ -67,8 +73,15 @@ public class PromoCodeInputDialogStage implements DialogStage {
 
         try {
 
-            promoCodeService.activatePromoCode(code, userService.accountId(userId));
-            responseText = MessageText.PROMO_SUCCESS.getMessageText();
+            var result = promoCodeService.activatePromoCode(code, userService.accountId(userId), subscriptionId(userId));
+            responseText = switch (result) {
+                case PromoActivation.Balance ignored -> MessageText.PROMO_SUCCESS.getMessageText();
+                case PromoActivation.AccessDays days -> switch (days.status()) {
+                    case PENDING -> "Промокод принят. Срок подписки обновится после обработки.";
+                    case APPLIED -> "Промокод применён. Добавлено дней доступа — " + days.days() + ".";
+                    case MANUAL_REVIEW -> "Продление требует проверки. Обратитесь в поддержку.";
+                };
+            };
             stateRepository.put(userId, DialogStageName.NONE);
 
         } catch (PromoCodeNotFoundException e) {
@@ -83,6 +96,10 @@ public class PromoCodeInputDialogStage implements DialogStage {
             responseText = MessageText.CYCLIC_REFERRAL_EXCEPTION.getMessageText();
         } catch (SelfReferralException e) {
             responseText = MessageText.SELF_REFERRAL_EXCEPTION.getMessageText();
+        } catch (PromoSubscriptionRequiredException e) {
+            responseText = "Для этого промокода нужна подписка. Вы можете выбрать её в личном кабинете на сайте.";
+        } catch (SubscriptionChangeInProgressException e) {
+            responseText = "Для этой подписки уже есть незавершённая операция. Попробуйте позже.";
         } catch (Exception e) {
             responseText = MessageText.PROMO_ERROR.getMessageText();
             e.printStackTrace();
@@ -108,6 +125,14 @@ public class PromoCodeInputDialogStage implements DialogStage {
             telegramClient.execute(sendMessage);
         } catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    private UUID subscriptionId(long userId) {
+        try {
+            return userService.subscriptionId(userId);
+        } catch (SubscriptionSelectionException e) {
+            return null;
         }
     }
 }
