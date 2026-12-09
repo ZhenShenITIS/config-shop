@@ -56,16 +56,8 @@ h1, h2, h3, .wordmark, .eyebrow, .nav-link {
   text-decoration: none;
 }
 
-.brand-icon, .tile-icon {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  color: var(--crump-link);
-  background: #e9f6fc;
-}
-
-.brand-icon { width: 36px; height: 36px; border-radius: 9px; }
-.tile-icon { width: 50px; height: 50px; border-radius: 12px; }
+.brand-logo, .tile-icon { display: block; flex: none; }
+.tile-icon { color: var(--crump-link); }
 .crump-button {
   font-family: var(--crump-display);
   font-weight: 800;
@@ -138,56 +130,14 @@ h1, h2, h3, .wordmark, .eyebrow, .nav-link {
 }
 
 .hero-visual {
-  position: relative;
   display: grid;
   place-items: center;
   width: min(100%, 520px);
-  aspect-ratio: 1.25;
+  aspect-ratio: 1.5;
   justify-self: center;
-  background: radial-gradient(ellipse, #c4e8f88c 0%, transparent 70%);
 }
 
-.hero-orbit, .hero-symbol, .hero-node { position: absolute; }
-.hero-orbit { width: 76%; aspect-ratio: 1; border-radius: 50%; }
-.orbit-outer { border: 1px dashed #91c9e6; }
-.orbit-inner { width: 59%; border: 1px solid #a7d6ee; }
-.orbit-inner::before, .orbit-outer::after {
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  border: 1px solid var(--crump-white);
-  border-radius: 50%;
-  background: var(--crump-blue);
-  box-shadow: 0 0 0 4px #249edc21;
-  content: '';
-}
-.orbit-inner::before { top: 5%; left: 21%; }
-.orbit-outer::after { right: 12%; bottom: 12%; }
-
-.hero-symbol, .hero-node { display: grid; place-items: center; aspect-ratio: 1; }
-.hero-symbol {
-  width: 38%;
-  border: 1px solid #b1dbf1;
-  border-radius: 25%;
-  color: var(--crump-link);
-  background: linear-gradient(145deg, #fff 24%, #e8f6fc 100%);
-  box-shadow: 0 4px 10px #11567f1a, 0 22px 45px #11567f24, inset 0 0 0 6px #ffffff95;
-}
-
-.hero-symbol svg { width: 57%; height: 57%; }
-.hero-node {
-  width: 13%;
-  border: 1px solid #c4e8f8;
-  border-radius: 25%;
-  color: var(--crump-link);
-  background: var(--crump-white);
-  box-shadow: var(--crump-shadow);
-}
-
-.hero-node svg { width: 47%; height: 47%; }
-.node-phone { top: 15%; right: 15%; }
-.node-laptop { top: 46%; left: 5.5%; }
-.node-telegram { right: 29%; bottom: 4%; }
+.hero-logo { display: block; width: min(62%, 288px); height: auto; }
 
 .features-band { padding-block: clamp(48px, 7vw, 96px); background: var(--crump-soft); }
 .section-title {
@@ -219,10 +169,11 @@ h1, h2, h3, .wordmark, .eyebrow, .nav-link {
   background: linear-gradient(to bottom, var(--crump-white) 68%, var(--crump-navy) 68%);
 }
 
-.closing-banner, .closing-copy { display: flex; align-items: center; }
 .closing-banner {
   position: relative;
   isolation: isolate;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 24px;
@@ -243,8 +194,6 @@ h1, h2, h3, .wordmark, .eyebrow, .nav-link {
   content: '';
 }
 
-.closing-copy { gap: clamp(14px, 3vw, 32px); }
-.closing-icon { flex: none; color: var(--crump-white); }
 .closing-banner h2 { font-size: clamp(1.7rem, 4vw, 3rem); line-height: 0.97; text-transform: uppercase; }
 .closing-banner h2 span { color: var(--crump-white); }
 
@@ -258,7 +207,7 @@ h1, h2, h3, .wordmark, .eyebrow, .nav-link {
 .footer-inner, .footer-brand, .footer-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; }
 .footer-inner { justify-content: space-between; padding-block: 32px; }
 .footer-brand .wordmark, .footer-nav a { color: var(--crump-white); }
-.footer-brand .brand-icon { background: #11567f; color: #c4e8f8; }
+.footer-brand .brand-logo { padding: 3px; border-radius: 6px; background: var(--crump-white); }
 .footer-brand > span, .footer-nav a { font-size: 14px; }
 .footer-nav a { text-decoration: none; padding-block: 8px; }
 .footer-nav a:hover { color: #c4e8f8; text-decoration: underline; }
@@ -364,6 +313,5 @@ form .crump-button[type="submit"] { min-height: 44px; }
   .hero-actions { margin-top: 22px; }
   .hero-actions .crump-button, .closing-banner .crump-button { width: 100%; }
   .features-grid, .dashboard-grid, .subscription-stats { grid-template-columns: minmax(0, 1fr); }
-  .closing-icon { width: 39px; height: 39px; }
   .footer-brand, .footer-nav { gap: 16px; }
 }

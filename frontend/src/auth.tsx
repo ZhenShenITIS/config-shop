@@ -1,7 +1,7 @@
 import { Alert, Button, Paper, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { useQueryClient } from '@tanstack/react-query';
-import { Mail, ShieldCheck } from 'lucide-react';
+import { KeyRound, Mail, UserRound, type LucideIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -15,16 +15,16 @@ const validateEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value
 const validatePassword = (value: string) => value.length < 12 || new TextEncoder().encode(value).length > 72
   ? 'Введите пароль от 12 символов, до 72 байт.' : null;
 
-export function AuthCard({ title, icon = <ShieldCheck size={26} />, children }: {
+export function AuthCard({ title, icon: Icon = UserRound, children }: {
   title: string;
-  icon?: ReactNode;
+  icon?: LucideIcon;
   children: ReactNode;
 }) {
   return <div className="auth-section">
     <Paper className="auth-card" radius="lg" component="section">
       <Stack gap="lg">
         <div className="auth-heading">
-          <span className="tile-icon" aria-hidden="true">{icon}</span>
+          <Icon className="tile-icon" size={24} strokeWidth={1.75} aria-hidden="true" />
           <Title order={1}>{title}</Title>
         </div>
         {children}
@@ -61,7 +61,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const resendState = { email: form.values.email.trim() };
 
   if (register.data) {
-    return <AuthCard title="Проверьте почту">
+    return <AuthCard title="Проверьте почту" icon={Mail}>
       <Alert icon={<Mail size={18} />} color="teal">{register.data.message}</Alert>
       <Link to="/resend-confirmation" state={resendState}>Отправить письмо повторно</Link>
       <Link to="/login">Перейти ко входу</Link>
@@ -118,7 +118,7 @@ export function MailPage({ mode }: { mode: 'confirm' | 'password' }) {
   const form = useForm({ initialValues: { email: typeof state?.email === 'string' ? state.email : '' },
     validate: { email: validateEmail } });
 
-  return <AuthCard title={mode === 'confirm' ? 'Письмо подтверждения' : 'Восстановить пароль'}>
+  return <AuthCard title={mode === 'confirm' ? 'Письмо подтверждения' : 'Восстановить пароль'} icon={Mail}>
     {action.data ? <Alert icon={<Mail size={18} />} color="teal">{action.data.message}</Alert> : (
       <form onSubmit={form.onSubmit(({ email }) => action.mutate({ data: { email: email.trim() } }))}>
         <Stack>
@@ -144,7 +144,7 @@ function clearEmailToken() {
 export function ConfirmPage() {
   const token = useEmailToken();
   const confirm = useConfirmEmail({ mutation: { onSuccess: clearEmailToken } });
-  return <AuthCard title="Подтвердить почту">
+  return <AuthCard title="Подтвердить почту" icon={Mail}>
     {confirm.data ? (
       <>
         <Alert color={confirm.data.trialCreated ? 'teal' : 'yellow'}>{confirm.data.message}</Alert>
@@ -171,7 +171,7 @@ export function ResetPage() {
   const [done, setDone] = useState(false);
   const form = useForm({ initialValues: { password: '' }, validate: { password: validatePassword } });
 
-  return <AuthCard title="Установить новый пароль">
+  return <AuthCard title="Установить новый пароль" icon={KeyRound}>
     {done ? (
       <>
         <Alert color="teal">Пароль изменён.</Alert>

@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Group, Loader, Paper, Progress, SegmentedControl, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowDownToLine, Copy, LogOut, Radio, Send, Wallet } from 'lucide-react';
+import { CalendarClock, Copy, ExternalLink, LogOut, Send, Wallet } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -136,14 +136,14 @@ function DashboardView({ account }: { account: Dashboard }) {
     </Group>
     <div className="dashboard-grid">
       <Paper className="dashboard-card balance-card" withBorder radius="lg">
-        <span className="tile-icon"><Wallet size={20} /></span>
+        <Wallet className="tile-icon" size={24} strokeWidth={1.75} aria-hidden="true" />
         <Title order={2} size="h4" mt="md">Баланс</Title>
         <Text className="balance-value">{rubles.format(account.balance)}</Text>
         <TopUpAction renewalAmount={renewalTopUp?.amount} onRenewalClose={() => setRenewalTopUp(undefined)}
           onRenewalCreated={attachTopUp} onConfirmed={resumeAfterTopUp} />
       </Paper>
       <Paper className="dashboard-card" withBorder radius="lg">
-        <span className="tile-icon"><Send size={19} /></span>
+        <Send className="tile-icon" size={24} strokeWidth={1.75} aria-hidden="true" />
         <Title order={2} size="h4" mt="md">Telegram</Title>
         {account.telegramLinked
           ? <Badge color="teal" variant="light" mt="xs">Подключён</Badge>
@@ -152,7 +152,10 @@ function DashboardView({ account }: { account: Dashboard }) {
     </div>
     <Paper className="dashboard-card subscriptions-card" withBorder radius="lg">
       <Stack gap="lg">
-        <Group gap="sm"><span className="tile-icon"><Radio size={20} /></span><Title order={2} size="h3">Подписки</Title></Group>
+        <Group gap="sm">
+          <CalendarClock className="tile-icon" size={24} strokeWidth={1.75} aria-hidden="true" />
+          <Title order={2} size="h3">Подписки</Title>
+        </Group>
         {account.subscriptions.length > 1 && <SegmentedControl
           aria-label="Выбрать подписку"
           value={subscription?.id}
@@ -211,7 +214,7 @@ function SubscriptionView({ id, hasRenewal, renew }: { id: string; hasRenewal: b
           <Title order={3} size="h4">Подключение</Title>
           <Text size="sm" c="dimmed">Установите Happ и откройте подписку. Ссылку также можно скопировать и импортировать в Happ из буфера обмена.</Text>
           <Group gap="sm">
-            <Button component="a" href={link} leftSection={<ArrowDownToLine size={17} />}>Открыть в Happ</Button>
+            <Button component="a" href={link} leftSection={<ExternalLink size={17} />}>Открыть в Happ</Button>
             <Button variant="light" leftSection={<Copy size={16} />} onClick={() => void copy(link, 'Ссылка скопирована')}>Скопировать ссылку</Button>
           </Group>
         </Stack>
@@ -251,7 +254,7 @@ export function TelegramPage() {
     }
   }
 
-  return <AuthCard title="Привязать Telegram" icon={<Send size={24} />}>
+  return <AuthCard title="Привязать Telegram" icon={Send}>
     {linked ? <Alert color="teal">Telegram уже подключён к этому аккаунту.</Alert> : (
       <>
         <Text>В личном чате с ботом выберите «Подключить сайт» и введите код. Код действует 5 минут.</Text>

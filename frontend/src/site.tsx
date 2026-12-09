@@ -1,8 +1,9 @@
 import { ActionIcon, Button, Menu } from '@mantine/core';
-import { ArrowRight, Laptop, Menu as MenuIcon, Send, ShieldCheck, Smartphone, Wallet } from 'lucide-react';
+import { ArrowRight, CalendarClock, Menu as MenuIcon, Send, Smartphone } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { restoreSession, useSession } from './api/http';
+import logoUrl from './assets/logo-snowflake.svg?no-inline';
 
 const features = [
   {
@@ -11,7 +12,7 @@ const features = [
     description: 'Откройте ссылку из кабинета в Happ или импортируйте её из буфера обмена.',
   },
   {
-    icon: Wallet,
+    icon: CalendarClock,
     title: 'Управление подпиской',
     description: 'Следите за сроком действия и трафиком, пополняйте баланс и продлевайте подписку.',
   },
@@ -24,7 +25,7 @@ const features = [
 
 function Wordmark() {
   return <Link className="wordmark" to="/" aria-label="Crump — главная">
-    <span className="brand-icon" aria-hidden="true"><ShieldCheck size={23} strokeWidth={2} /></span>
+    <img className="brand-logo" src={logoUrl} alt="" width={36} height={36} />
     Crump
   </Link>;
 }
@@ -90,10 +91,7 @@ function TrialBanner() {
 
   return <section className="closing-band">
     <div className="site-inner closing-banner">
-      <div className="closing-copy">
-        <ShieldCheck className="closing-icon" aria-hidden="true" size={58} strokeWidth={1.45} />
-        <h2>{signedIn ? <>Управляйте<br /><span>подключением</span></> : <>Попробуйте<br /><span>Crump VPN</span></>}</h2>
-      </div>
+      <h2>{signedIn ? <>Управляйте<br /><span>подключением</span></> : <>Попробуйте<br /><span>Crump VPN</span></>}</h2>
       <Button className="closing-button" component={Link} to={signedIn ? '/dashboard' : '/register'}
         rightSection={<ArrowRight size={18} />}>
         {signedIn ? 'Открыть кабинет' : 'Создать аккаунт'}
@@ -121,13 +119,8 @@ export function Home() {
             </Button>
           </div>
         </div>
-        <div className="hero-visual" aria-hidden="true">
-          <div className="hero-orbit orbit-outer" />
-          <div className="hero-orbit orbit-inner" />
-          <div className="hero-symbol"><ShieldCheck strokeWidth={1.35} /></div>
-          <div className="hero-node node-phone"><Smartphone strokeWidth={1.55} /></div>
-          <div className="hero-node node-laptop"><Laptop strokeWidth={1.55} /></div>
-          <div className="hero-node node-telegram"><Send strokeWidth={1.55} /></div>
+        <div className="hero-visual">
+          <img className="hero-logo" src={logoUrl} alt="" width={288} height={288} />
         </div>
       </div>
     </section>
@@ -137,7 +130,7 @@ export function Home() {
         <h2 className="section-title" id="features-heading">Всё для <span>подключения</span></h2>
         <div className="features-grid">
           {features.map(({ icon: Icon, title, description }) => <article className="feature-card" key={title}>
-            <span className="tile-icon" aria-hidden="true"><Icon size={28} strokeWidth={1.7} /></span>
+            <Icon className="tile-icon" size={28} strokeWidth={1.75} aria-hidden="true" />
             <h3>{title}</h3>
             <p>{description}</p>
           </article>)}
