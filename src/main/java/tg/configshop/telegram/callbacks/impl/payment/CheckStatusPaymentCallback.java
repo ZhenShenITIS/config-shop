@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
@@ -20,6 +21,9 @@ import tg.configshop.dto.PaymentContext;
 import tg.configshop.repositories.UserStateRepository;
 import tg.configshop.services.PaymentService;
 import tg.configshop.telegram.callbacks.Callback;
+import tg.configshop.telegram.message_body.TopUpMessage;
+
+import java.util.UUID;
 
 @Slf4j
 @Component
@@ -52,17 +56,22 @@ public class CheckStatusPaymentCallback implements Callback {
         long chatId = callbackQuery.getMessage().getChatId();
         int messageId = callbackQuery.getMessage().getMessageId();
 
-        String data = callbackQuery.getData();
+        String[] parts = callbackQuery.getData().split(PAYLOAD_SEPARATOR, 2);
+        if (parts.length < 2) return;
 
-        String[] parts = data.split(PAYLOAD_SEPARATOR);
-
-        if (parts.length < 2) {
+        String payload = parts[1];
+        PaymentResult paymentResult;
+        try {
+            var accountId = userService.accountId(userId);
+            if (payload.startsWith(TopUpMessage.CHECK_PREFIX)) {
+                checkTopUp(callbackQuery, telegramClient, accountId, UUID.fromString(payload.substring(TopUpMessage.CHECK_PREFIX.length())));
+                return;
+            }
+            paymentResult = paymentService.checkPayment(payload, accountId);
+        } catch (IllegalArgumentException e) {
+            answerQuery(callbackId, "Платёж не найден.", telegramClient);
             return;
         }
-
-        String transactionId = parts[1];
-
-        PaymentResult paymentResult = paymentService.checkPayment(transactionId, userService.accountId(userId));
         log.info("Send request to payment service. Result: {}, userId: {}", paymentResult, userId);
 
         switch (paymentResult) {
@@ -80,6 +89,27 @@ public class CheckStatusPaymentCallback implements Callback {
         }
 
 
+    }
+
+    private void checkTopUp(CallbackQuery query, TelegramClient client, UUID accountId, UUID requestId) {
+        if (paymentService.getTopUp(requestId, accountId).isEmpty()) {
+            answerQuery(query.getId(), "Платёж не найден.", client);
+            return;
+        }
+        var result = paymentService.checkTopUp(requestId, accountId);
+        var payment = paymentService.getTopUp(requestId, accountId).orElseThrow();
+        var params = TopUpMessage.forPayment(payment);
+        if (query.getMessage() instanceof Message message && !params.inlineKeyboard().equals(message.getReplyMarkup())) {
+            try {
+                client.execute(EditMessageText.builder().chatId(message.getChatId()).messageId(message.getMessageId())
+                        .text(params.text()).parseMode("HTML").replyMarkup(params.inlineKeyboard()).build());
+            } catch (TelegramApiException e) {
+                throw new IllegalStateException("Could not update payment status", e);
+            }
+            return;
+        }
+        var text = result == PaymentResult.MANUAL_REVIEW ? MessageText.MANUAL_REVIEW_PAY : MessageText.PROCESSING_PAY;
+        answerQuery(query.getId(), text.getMessageText(), client);
     }
 
     private void editMessage(long chatId, int messageId, String text, TelegramClient telegramClient) {

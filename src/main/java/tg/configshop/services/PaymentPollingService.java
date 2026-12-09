@@ -6,7 +6,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import tg.configshop.external_api.pay.repositories.PlategaPaymentRepository;
+import tg.configshop.constants.PaymentProvider;
+import tg.configshop.repositories.PaymentAttemptRepository;
 
 import java.time.Instant;
 
@@ -15,7 +16,7 @@ import java.time.Instant;
 @RequiredArgsConstructor
 @ConditionalOnProperty(name = "payments.polling.enabled", havingValue = "true", matchIfMissing = true)
 public class PaymentPollingService {
-    private final PlategaPaymentRepository payments;
+    private final PaymentAttemptRepository payments;
     private final PaymentService paymentService;
 
     @Scheduled(fixedDelayString = "${payments.polling.interval:30s}")
@@ -26,7 +27,11 @@ public class PaymentPollingService {
         while (!pending.isEmpty()) {
             for (var payment : pending) {
                 try {
-                    paymentService.checkPayment(payment.getProviderPaymentId(), payment.getAccountId());
+                    if (payment.getProvider() == PaymentProvider.YOOKASSA) {
+                        paymentService.checkTopUp(payment.getRequestId(), payment.getAccountId());
+                    } else {
+                        paymentService.checkPayment(payment.getProviderPaymentId(), payment.getAccountId());
+                    }
                 } catch (Exception e) {
                     log.error("Error checking pending payment {}", payment.getId(), e);
                 }

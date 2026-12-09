@@ -10,9 +10,10 @@ import java.util.UUID;
 
 public interface PaymentService {
     PaymentResult checkPayment(String providerPaymentId, UUID accountId);
-    PaymentView createPlategaPayment(Long amount, int paymentMethod, UUID accountId, String returnUrl, String failedUrl);
+    PaymentResult checkTopUp(UUID requestId, UUID accountId);
+    boolean supportsNewTopUpMethod(int methodCode);
     PaymentView createTopUp(UUID requestId, Long amount, int paymentMethod, UUID accountId,
-                            String buyerEmail, String returnUrl, String failedUrl);
+                            String plategaBuyerEmail, String returnUrl, String failedUrl);
     Optional<TopUpView> getTopUp(UUID requestId, UUID accountId);
     PaymentLimits limits();
 }

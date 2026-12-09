@@ -17,7 +17,6 @@ import lombok.Setter;
 import java.time.Instant;
 import java.util.UUID;
 import tg.configshop.constants.TopUpSource;
-import tg.configshop.external_api.pay.model.PlategaPayment;
 
 @Entity
 @Getter
@@ -39,13 +38,13 @@ public class TopUp {
     private Account account;
     @ManyToOne
     @JoinColumn(name = "platega_id")
-    private PlategaPayment platega;
+    private PaymentAttempt paymentAttempt;
     @ManyToOne
     private PromoCode promoCode;
     @ManyToOne
     private Account referral;
     @ManyToOne
-    private PlategaPayment sourcePayment;
+    private PaymentAttempt sourcePayment;
     private Short referralLevel;
     private String reason;
 

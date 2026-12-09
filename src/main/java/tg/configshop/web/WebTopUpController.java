@@ -51,9 +51,12 @@ public class WebTopUpController {
     @GetMapping("/options")
     public Options options() {
         var limits = payments.limits();
-        int defaultMethod = methods.stream().mapToInt(Method::code)
-                .filter(code -> code == PaymentMethod.SBP.getIntMethod()).findFirst().orElse(methods.getFirst().code());
-        return new Options(limits.minimum(), limits.maximum(), List.of(100, 300, 500, 1000), methods, defaultMethod);
+        var available = methods.stream().filter(method -> payments.supportsNewTopUpMethod(method.code())).toList();
+        if (available.isEmpty()) throw new WebAuthException(HttpStatus.SERVICE_UNAVAILABLE, "payment_methods_unavailable",
+                "Способы оплаты временно недоступны.");
+        int defaultMethod = available.stream().mapToInt(Method::code)
+                .filter(code -> code == PaymentMethod.SBP.getIntMethod()).findFirst().orElse(available.getFirst().code());
+        return new Options(limits.minimum(), limits.maximum(), List.of(100, 300, 500, 1000), available, defaultMethod);
     }
 
     @PostMapping

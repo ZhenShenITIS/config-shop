@@ -12,7 +12,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 });
 const statusText: Record<TopUp['state'], string> = {
   CREATING: 'Готовим ссылку на оплату.',
-  PENDING: 'Ожидаем подтверждение от Platega. Баланс обновится после зачисления.',
+  PENDING: 'Ожидаем подтверждение оплаты. Баланс обновится после зачисления.',
   CONFIRMED: 'Платёж зачислен.',
   CANCELED: 'Платёж отменён или срок оплаты истёк.',
   FAILED: 'Не удалось создать платёж. Можно начать заново.',

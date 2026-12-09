@@ -2,6 +2,7 @@ package tg.configshop.web;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,6 +20,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @RestController
+@ConditionalOnProperty(name = "payments.platega.enabled", havingValue = "true", matchIfMissing = true)
 public class PlategaWebhookController {
     private static final Set<String> PAYMENT_STATUSES = Set.of(
             "CONFIRMED", "CANCELED", "CHARGEBACKED", "PARTIALLY_REFUNDED", "DISPUTED");

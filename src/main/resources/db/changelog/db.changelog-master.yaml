@@ -17,3 +17,5 @@ databaseChangeLog:
       file: db/changelog/changes/008-web-payments-and-renewals.sql
   - include:
       file: db/changelog/changes/009-web-renewal-terms.sql
+  - include:
+      file: db/changelog/changes/010-yookassa.sql

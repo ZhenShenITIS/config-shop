@@ -7,25 +7,19 @@ import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
-import tg.configshop.constants.ButtonText;
 import tg.configshop.constants.CallbackName;
 import tg.configshop.constants.DialogStageName;
 import tg.configshop.constants.MessageText;
-import tg.configshop.dto.PaymentView;
 import tg.configshop.repositories.UserStateRepository;
 import tg.configshop.services.PaymentService;
 import tg.configshop.telegram.callbacks.impl.payment.TopUpCallback;
 import tg.configshop.telegram.dialogstages.DialogStage;
-import tg.configshop.telegram.dto.BotMessageParams;
-import tg.configshop.telegram.message_body.StartCommandBody;
+import tg.configshop.telegram.message_body.TopUpMessage;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
@@ -34,9 +28,6 @@ public class PaymentStage implements DialogStage {
     private final UserStateRepository stateRepository;
     private final TopUpCallback topUpCallback;
     private final PaymentService paymentService;
-    private final StartCommandBody startCommandBody;
-
-    public static final String PAYLOAD_SEPARATOR = ":";
     @org.springframework.beans.factory.annotation.Value("${TELEGRAM_BOT_USERNAME}")
     private String botUsername;
 
@@ -82,52 +73,16 @@ public class PaymentStage implements DialogStage {
             return;
         }
         stateRepository.put(userId, DialogStageName.NONE);
-        String botUrl = "https://t.me/" + botUsername;
-        var requestId = java.util.UUID.nameUUIDFromBytes(("telegram-payment:" + chatId + ":" + message.getMessageId())
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        PaymentView plategaPayment = paymentService.createTopUp(requestId, amount,
-                stateRepository.getPaymentContext(userId).paymentMethod().getIntMethod(), userService.accountId(userId),
+        var requestId = UUID.nameUUIDFromBytes(("telegram-payment:" + chatId + ":" + message.getMessageId())
+                .getBytes(StandardCharsets.UTF_8));
+        String botUrl = "https://t.me/" + botUsername + "?start=" + TopUpMessage.START_PREFIX + requestId;
+        var accountId = userService.accountId(userId);
+        paymentService.createTopUp(requestId, amount,
+                stateRepository.getPaymentContext(userId).paymentMethod().getIntMethod(), accountId,
                 userId + "@telegram.org", botUrl, botUrl);
-        if (plategaPayment.redirect() == null || plategaPayment.transactionId() == null) {
-            try {
-                telegramClient.execute(SendMessage.builder().chatId(chatId)
-                        .text("Ссылка на оплату пока недоступна. Если вы уже оплатили, проверьте баланс позднее.")
-                        .build());
-            } catch (TelegramApiException e) {
-                throw new IllegalStateException("Could not send payment status", e);
-            }
-            return;
-        }
-
-        String shortId = plategaPayment.transactionId().split("-")[0];
-
-        String text = String.format(MessageText.PAYMENT_INSTRUCTION.getMessageText(), amount, shortId);
-
-        List<InlineKeyboardRow> rows = new ArrayList<>();
-
-        InlineKeyboardButton payButton = InlineKeyboardButton.builder()
-                .text(ButtonText.PAY_ACTION.getText())
-                .url(plategaPayment.redirect())
-                .build();
-        rows.add(new InlineKeyboardRow(payButton));
-
-        String checkPayload = CallbackName.CHECK_STATUS_PAYMENT.getCallbackName()
-                              + PAYLOAD_SEPARATOR
-                              + plategaPayment.transactionId();
-
-        InlineKeyboardButton checkButton = InlineKeyboardButton.builder()
-                .text(ButtonText.CHECK_PAYMENT.getText())
-                .callbackData(checkPayload)
-                .build();
-        rows.add(new InlineKeyboardRow(checkButton));
-
-        SendMessage paymentMessage = SendMessage.builder()
-                .chatId(chatId)
-                .text(text)
-                .parseMode("HTML")
-                .replyMarkup(new InlineKeyboardMarkup(rows))
-                .build();
-
+        var params = TopUpMessage.forPayment(paymentService.getTopUp(requestId, accountId).orElseThrow());
+        var paymentMessage = SendMessage.builder().chatId(chatId).text(params.text())
+                .parseMode("HTML").replyMarkup(params.inlineKeyboard()).build();
         try {
             telegramClient.execute(paymentMessage);
         } catch (TelegramApiException e) {

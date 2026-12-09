@@ -14,9 +14,9 @@ import org.springframework.web.client.RestClient;
 public class PlategaConfig {
 
     @Bean
-    public RestClient plategaRestClient(@Value("${PAY_BASE_URL}") String apiUrl,
-                                        @Value("${PAY_MERCHANT_ID}") String merchantId,
-                                        @Value("${PAY_SECRET}") String apiToken)  {
+    public RestClient plategaRestClient(@Value("${PAY_BASE_URL:}") String apiUrl,
+                                        @Value("${PAY_MERCHANT_ID:}") String merchantId,
+                                        @Value("${PAY_SECRET:}") String apiToken)  {
         RequestConfig requestConfig = RequestConfig.custom()
                 .setConnectTimeout(Timeout.ofSeconds(10))
                 .setResponseTimeout(Timeout.ofSeconds(20))

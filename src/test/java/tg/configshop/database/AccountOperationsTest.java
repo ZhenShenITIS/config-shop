@@ -32,6 +32,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.testcontainers.junit.jupiter.*;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -41,6 +43,7 @@ import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import tg.configshop.constants.*;
+import tg.configshop.dto.PaymentView;
 import tg.configshop.dto.PlategaCallback;
 import tg.configshop.dto.RenewalTerms;
 import tg.configshop.dto.TopUpView;
@@ -51,8 +54,6 @@ import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.events.PaymentConfirmedEvent;
 import tg.configshop.external_api.pay.*;
 import tg.configshop.external_api.pay.constants.*;
-import tg.configshop.external_api.pay.model.PlategaPayment;
-import tg.configshop.external_api.pay.repositories.PlategaPaymentRepository;
 import tg.configshop.listeners.PaymentConfirmedListener;
 import tg.configshop.model.*;
 import tg.configshop.repositories.*;
@@ -175,8 +176,8 @@ class AccountOperationsTest {
         assertEquals(30, balance.balance(buyer.getAccount().getId()));
         assertEquals(1, bean(PurchaseRepository.class).count());
     }
-    private PlategaPayment payment(BotUser user, String id) {
-        return bean(PlategaPaymentRepository.class).saveAndFlush(PlategaPayment.builder()
+    private PaymentAttempt payment(BotUser user, String id) {
+        return bean(PaymentAttemptRepository.class).saveAndFlush(PaymentAttempt.builder()
                 .account(user.getAccount()).transactionId(id).amount(new BigDecimal("1000.00"))
                 .currency("RUB").paymentMethod(PaymentMethod.SBP).status(PaymentStatus.PENDING).build());
     }
@@ -188,8 +189,8 @@ class AccountOperationsTest {
         when(bean(PlategaClient.class).createPayment(any())).thenReturn(
             new CreatePaymentResponse("provider-id",PaymentMethod.SBP,"https://example.invalid/pay",
                 null,"1000.00 RUB",PaymentStatus.PENDING,null,null,null,null));
-        var p = bean(PaymentService.class).createPlategaPayment(1000L, 2, accountId(10), "https://example.invalid/return", "https://example.invalid/fail");
-        var loaded = bean(PlategaPaymentRepository.class).findById(p.id()).orElseThrow();
+        var p = bean(PaymentService.class).createTopUp(UUID.randomUUID(), 1000L, 2, accountId(10), "buyer@example.com", "https://example.invalid/return", "https://example.invalid/fail");
+        var loaded = bean(PaymentAttemptRepository.class).findById(p.id()).orElseThrow();
         assertEquals("provider-id", loaded.getTransactionId());
         assertEquals(buyer.getAccount().getId(), loaded.getAccount().getId());
         assertEquals(PaymentMethod.SBP, loaded.getPaymentMethod());
@@ -265,6 +266,186 @@ class AccountOperationsTest {
         assertEquals(1, bean(BalanceLogRepository.class).count());
     }
 
+    @Test void yooKassaRetriesLostCreationWithOriginalParametersAfterConfigRollbackAndPollsKnownId() {
+        var request = UUID.randomUUID();
+        var providerId = UUID.randomUUID().toString();
+        var owner = accountId(10);
+        String url = "https://example.invalid/dashboard?topUp=" + request;
+        var client = bean(YooKassaClient.class);
+        var payments = bean(PaymentService.class);
+        useProvider(PaymentProvider.YOOKASSA);
+        when(client.create(request, new BigDecimal("1000.00"), "sbp", url)).thenAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            assertEquals("YOOKASSA", jdbc.queryForObject("SELECT provider FROM platega_payments WHERE request_id = ?",
+                    String.class, request));
+            throw new ResourceAccessException("timeout");
+        }).thenReturn(yooPayment(providerId, request, "pending", "sbp"));
+
+        assertEquals(PaymentStatus.CREATION_UNCERTAIN, payments.createTopUp(request, 1000L, 2, owner, null, url, url).status());
+        assertEquals(TopUpView.State.CREATING, payments.getTopUp(request, owner).orElseThrow().state());
+        useProvider(PaymentProvider.PLATEGA);
+        String changedUrl = "https://other.invalid/dashboard";
+        var resumed = payments.createTopUp(request, 1000L, 2, owner, null, changedUrl, changedUrl);
+        assertEquals(providerId, resumed.transactionId());
+        assertEquals("https://example.invalid/pay", resumed.redirect());
+
+        when(client.payment(providerId)).thenThrow(new HttpServerErrorException(HttpStatus.INTERNAL_SERVER_ERROR))
+                .thenReturn(yooPayment(providerId, request, "succeeded", "sbp"));
+        bean(PaymentPollingService.class).checkPendingPayments();
+        assertEquals(TopUpView.State.PENDING, payments.getTopUp(request, owner).orElseThrow().state());
+        bean(PaymentPollingService.class).checkPendingPayments();
+        assertEquals(TopUpView.State.CONFIRMED, payments.getTopUp(request, owner).orElseThrow().state());
+        assertEquals(1000, balance.balance(owner));
+        verify(client, times(2)).create(request, new BigDecimal("1000.00"), "sbp", url);
+        verify(client, times(2)).payment(providerId);
+        verifyNoInteractions(bean(PlategaClient.class));
+    }
+
+    @Test void yooKassaRecoversLostResponseByMetadataAndCanceledPaymentDoesNotCredit() {
+        var request = UUID.randomUUID();
+        var paymentId = UUID.randomUUID().toString();
+        var owner = accountId(10);
+        var client = bean(YooKassaClient.class);
+        var callbacks = bean(YooKassaNotificationService.class);
+        useProvider(PaymentProvider.YOOKASSA);
+        when(client.create(eq(request), any(), eq("bank_card"), anyString()))
+                .thenThrow(new HttpServerErrorException(HttpStatus.INTERNAL_SERVER_ERROR));
+        createYooTopUp(request, owner, 11);
+        when(client.payment(paymentId)).thenReturn(yooPayment(paymentId, request, "canceled", "bank_card"));
+        callbacks.reconcileYooKassaPayment(paymentId);
+        callbacks.reconcileYooKassaPayment(paymentId);
+
+        var snapshot = bean(PaymentAttemptRepository.class).findForRequest(request).orElseThrow();
+        assertEquals(paymentId, snapshot.getProviderPaymentId());
+        assertEquals(TopUpView.State.CANCELED, bean(PaymentService.class).getTopUp(request, owner).orElseThrow().state());
+        assertEquals(0, balance.balance(owner));
+        assertEquals(0, bean(BalanceLogRepository.class).count());
+    }
+
+    @Test void yooKassaExpiredIdempotenceWindowStopsCreationAndAllowsLaterVerifiedWebhook() {
+        var request = UUID.randomUUID();
+        var owner = accountId(10);
+        var paymentId = UUID.randomUUID().toString();
+        var client = bean(YooKassaClient.class);
+        useProvider(PaymentProvider.YOOKASSA);
+        when(client.create(eq(request), any(), eq("sbp"), anyString())).thenThrow(new ResourceAccessException("timeout"));
+        createYooTopUp(request, owner, 2);
+        jdbc.update("UPDATE platega_payments SET first_request_at = now() - interval '24 hours' WHERE request_id = ?", request);
+        bean(PaymentPollingService.class).checkPendingPayments();
+        assertEquals(TopUpView.State.MANUAL_REVIEW, bean(PaymentService.class).getTopUp(request, owner).orElseThrow().state());
+        verify(client, times(1)).create(eq(request), any(), eq("sbp"), anyString());
+
+        when(client.payment(paymentId)).thenReturn(yooPayment(paymentId, request, "succeeded", "sbp"));
+        bean(YooKassaNotificationService.class).reconcileYooKassaPayment(paymentId);
+        assertEquals(1000, balance.balance(owner));
+    }
+
+    @Test void concurrentYooKassaWebhookAndManualCheckCreditMergedAccountAndReferrerOnce() throws Exception {
+        var retained = accountId(10);
+        var moved = user(20).getAccount().getId();
+        var referrer = user(30).getAccount().getId();
+        bean(ReferralService.class).createReferral(referrer, retained);
+        var request = UUID.randomUUID();
+        var paymentId = UUID.randomUUID().toString();
+        var client = bean(YooKassaClient.class);
+        useProvider(PaymentProvider.YOOKASSA);
+        when(client.create(eq(request), any(), eq("bank_card"), anyString()))
+                .thenReturn(yooPayment(paymentId, request, "pending", "bank_card"));
+        createYooTopUp(request, moved, 11);
+        assertEquals(retained, new TransactionTemplate(bean(PlatformTransactionManager.class))
+                .execute(tx -> bean(AccountMergeService.class).merge(retained, moved)));
+        var payments = bean(PaymentService.class);
+        assertTrue(payments.getTopUp(request, moved).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> payments.checkTopUp(request, moved));
+
+        var bothInProvider = new CountDownLatch(2);
+        when(client.payment(paymentId)).thenAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            bothInProvider.countDown();
+            assertTrue(bothInProvider.await(10, TimeUnit.SECONDS));
+            return yooPayment(paymentId, request, "succeeded", "sberbank");
+        });
+        var callbacks = bean(YooKassaNotificationService.class);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var manual = pool.submit(() -> payments.checkTopUp(request, retained));
+            var webhook = pool.submit(() -> callbacks.reconcileYooKassaPayment(paymentId));
+            assertEquals(PaymentResult.CONFIRMED, manual.get(15, TimeUnit.SECONDS));
+            webhook.get(15, TimeUnit.SECONDS);
+        }
+        callbacks.reconcileYooKassaPayment(paymentId);
+        assertEquals(1000, balance.balance(retained));
+        assertEquals(350, balance.balance(referrer));
+        assertEquals(2, bean(TopUpRepository.class).count());
+        assertEquals(2, bean(BalanceLogRepository.class).count());
+    }
+
+    @Test void yooKassaRequiresMatchingDetailsAndSendsUnexpectedCaptureToManualReview() {
+        var request = UUID.randomUUID();
+        var paymentId = UUID.randomUUID().toString();
+        var owner = accountId(10);
+        var client = bean(YooKassaClient.class);
+        useProvider(PaymentProvider.YOOKASSA);
+        when(client.create(eq(request), any(), eq("sbp"), anyString()))
+                .thenReturn(yooPayment(paymentId, request, "pending", "sbp"));
+        createYooTopUp(request, owner, 2);
+        var callbacks = bean(YooKassaNotificationService.class);
+        when(client.payment(paymentId)).thenReturn(yooPayment(paymentId, UUID.randomUUID(), "succeeded", "sbp"),
+                new YooKassaClient.Payment(paymentId, "succeeded", new YooKassaClient.Amount("1000", "USD"),
+                        new YooKassaClient.Metadata(request), new YooKassaClient.Method("sbp"), null),
+                yooPayment(paymentId, request, "waiting_for_capture", "sbp"));
+        assertThrows(RestClientException.class, () -> callbacks.reconcileYooKassaPayment(paymentId));
+        assertThrows(RestClientException.class, () -> callbacks.reconcileYooKassaPayment(paymentId));
+        callbacks.reconcileYooKassaPayment(paymentId);
+        assertEquals(TopUpView.State.MANUAL_REVIEW, bean(PaymentService.class).getTopUp(request, owner).orElseThrow().state());
+        assertEquals(0, balance.balance(owner));
+    }
+
+    @Test void yooKassaRefundIsRecordedOnceForManualAdjustmentWithoutChangingBalanceOrBonus() {
+        var request = UUID.randomUUID();
+        var paymentId = UUID.randomUUID().toString();
+        var refundId = UUID.randomUUID().toString();
+        var owner = accountId(10);
+        var referrer = user(30).getAccount().getId();
+        bean(ReferralService.class).createReferral(referrer, owner);
+        var client = bean(YooKassaClient.class);
+        useProvider(PaymentProvider.YOOKASSA);
+        when(client.create(eq(request), any(), eq("sbp"), anyString()))
+                .thenReturn(yooPayment(paymentId, request, "pending", "sbp"));
+        var attempt = createYooTopUp(request, owner, 2);
+        when(client.payment(paymentId)).thenReturn(yooPayment(paymentId, request, "succeeded", "sbp"));
+        when(client.refund(refundId)).thenReturn(
+                new YooKassaClient.Refund(refundId, "succeeded", new YooKassaClient.Amount("100.01", "RUB"), paymentId));
+        var callbacks = bean(YooKassaNotificationService.class);
+        callbacks.reconcileYooKassaPayment(paymentId);
+        callbacks.recordYooKassaRefund(refundId);
+        callbacks.recordYooKassaRefund(refundId);
+        callbacks.reconcileYooKassaPayment(paymentId);
+        var refunds = bean(YooKassaRefundRepository.class);
+        assertEquals(1, refunds.count());
+        var refund = refunds.findById(refundId).orElseThrow();
+        assertEquals(attempt.id(), refund.getPaymentAttempt().getId());
+        assertEquals(new BigDecimal("100.01"), refund.getAmount());
+        assertEquals(TopUpView.State.MANUAL_REVIEW, bean(PaymentService.class).getTopUp(request, owner).orElseThrow().state());
+        assertEquals(1000, balance.balance(owner));
+        assertEquals(350, balance.balance(referrer));
+        assertEquals(2, bean(BalanceLogRepository.class).count());
+    }
+
+    private void useProvider(PaymentProvider provider) {
+        ReflectionTestUtils.setField(bean(PaymentService.class), "newProvider", provider);
+    }
+
+    private PaymentView createYooTopUp(UUID request, UUID owner, int method) {
+        String url = "https://example.invalid/dashboard?topUp=" + request;
+        return bean(PaymentService.class).createTopUp(request, 1000L, method, owner, null, url, url);
+    }
+
+    private static YooKassaClient.Payment yooPayment(String id, UUID request, String status, String method) {
+        return new YooKassaClient.Payment(id, status, new YooKassaClient.Amount("1000.00", "RUB"),
+                new YooKassaClient.Metadata(request), new YooKassaClient.Method(method),
+                new YooKassaClient.Confirmation("redirect", "https://example.invalid/pay"));
+    }
+
     private static PlategaCallback callback(String providerId, String status, UUID request) {
         return new PlategaCallback(providerId, BigDecimal.valueOf(1000), "RUB", status, 2,
                 request == null ? "legacy" : "config-shop:" + request);
@@ -297,11 +478,11 @@ class AccountOperationsTest {
     @Test void historicallyCreditedPendingPaymentCannotBeCreditedAgain() {
         var p = payment(buyer, "old-credited");
         balance.credit(TopUp.builder().account(buyer.getAccount()).value(1000L)
-                .topUpSource(TopUpSource.EXTERNAL).platega(p).build());
+                .topUpSource(TopUpSource.EXTERNAL).paymentAttempt(p).build());
         assertEquals(PaymentResult.CONFIRMED, bean(PaymentService.class).checkPayment("old-credited", accountId(10)));
         assertEquals(1000, balance.balance(buyer.getAccount().getId()));
         assertEquals(1, bean(BalanceLogRepository.class).count());
-        assertEquals(PaymentStatus.PENDING, bean(PlategaPaymentRepository.class).findById(p.getId()).orElseThrow().getStatus());
+        assertEquals(PaymentStatus.PENDING, bean(PaymentAttemptRepository.class).findById(p.getId()).orElseThrow().getStatus());
         bean(PaymentPollingService.class).checkPendingPayments();
         verifyNoInteractions(bean(PlategaClient.class));
     }
@@ -384,7 +565,7 @@ class AccountOperationsTest {
             }
             assertEquals(PaymentResult.CONFIRMED, late.get(15, TimeUnit.SECONDS));
         }
-        assertEquals(PaymentStatus.CONFIRMED, bean(PlategaPaymentRepository.class).findById(payment.getId()).orElseThrow().getStatus());
+        assertEquals(PaymentStatus.CONFIRMED, bean(PaymentAttemptRepository.class).findById(payment.getId()).orElseThrow().getStatus());
         assertEquals(1000, balance.balance(owner));
         assertEquals(1, bean(BalanceLogRepository.class).count());
     }
@@ -404,7 +585,7 @@ class AccountOperationsTest {
         var payment = payment(buyer, "invalid");
         when(bean(PlategaClient.class).getPayment("invalid")).thenReturn(response);
         assertEquals(PaymentResult.MANUAL_REVIEW, bean(PaymentService.class).checkPayment("invalid", buyer.getAccount().getId()));
-        assertEquals(PaymentStatus.PENDING, bean(PlategaPaymentRepository.class).findById(payment.getId()).orElseThrow().getStatus());
+        assertEquals(PaymentStatus.PENDING, bean(PaymentAttemptRepository.class).findById(payment.getId()).orElseThrow().getStatus());
         assertEquals(0, bean(TopUpRepository.class).count());
         assertEquals(0, bean(BalanceLogRepository.class).count());
     }
@@ -417,7 +598,7 @@ class AccountOperationsTest {
         PaymentResult expected = status == PaymentStatus.CANCELED ? PaymentResult.CANCELED : PaymentResult.MANUAL_REVIEW;
         assertEquals(expected, bean(PaymentService.class).checkPayment("unpaid", buyer.getAccount().getId()));
         assertEquals(expected, bean(PaymentService.class).checkPayment("unpaid", buyer.getAccount().getId()));
-        assertEquals(status, bean(PlategaPaymentRepository.class).findById(payment.getId()).orElseThrow().getStatus());
+        assertEquals(status, bean(PaymentAttemptRepository.class).findById(payment.getId()).orElseThrow().getStatus());
         assertEquals(0, bean(BalanceLogRepository.class).count());
         verify(bean(PlategaClient.class)).getPayment("unpaid");
     }
@@ -434,7 +615,7 @@ class AccountOperationsTest {
         when(client.getPayment("paid-request")).thenReturn(confirmedPayment("paid-request"));
         bean(PaymentPollingService.class).checkPendingPayments();
         assertEquals(1000, balance.balance(buyer.getAccount().getId()));
-        new PaymentPollingService(bean(PlategaPaymentRepository.class), bean(PaymentService.class)).checkPendingPayments();
+        new PaymentPollingService(bean(PaymentAttemptRepository.class), bean(PaymentService.class)).checkPendingPayments();
         assertEquals(2000, balance.balance(buyer.getAccount().getId()));
         assertEquals(2, bean(BalanceLogRepository.class).count());
         verify(client, times(2)).getPayment("failed-request");
@@ -473,7 +654,7 @@ class AccountOperationsTest {
                 .thenAnswer(invocation -> confirmedPayment(invocation.getArgument(0)));
         bean(PaymentPollingService.class).checkPendingPayments();
         assertEquals(1000, balance.balance(buyer.getAccount().getId()));
-        assertEquals(PaymentStatus.PENDING, bean(PlategaPaymentRepository.class).findById(failed.getId()).orElseThrow().getStatus());
+        assertEquals(PaymentStatus.PENDING, bean(PaymentAttemptRepository.class).findById(failed.getId()).orElseThrow().getStatus());
         assertEquals(1, bean(BalanceLogRepository.class).count());
         bean(PaymentPollingService.class).checkPendingPayments();
         assertEquals(2000, balance.balance(buyer.getAccount().getId()));
@@ -498,11 +679,11 @@ class AccountOperationsTest {
 
     @Test void fractionalPaymentDoesNotTruncateOrPartiallyConfirm() {
         var p = payment(buyer, "fractional"); p.setAmount(new BigDecimal("1000.50"));
-        bean(PlategaPaymentRepository.class).saveAndFlush(p);
+        bean(PaymentAttemptRepository.class).saveAndFlush(p);
         when(bean(PlategaClient.class).getPayment("fractional")).thenReturn(new PaymentStatusResponse("fractional", PaymentStatus.CONFIRMED,
                 new PaymentStatusResponse.Details(new BigDecimal("1000.50"), "RUB")));
         assertThrows(ArithmeticException.class, () -> bean(PaymentService.class).checkPayment("fractional", accountId(10)));
-        assertEquals(PaymentStatus.PENDING, bean(PlategaPaymentRepository.class).findById(p.getId()).orElseThrow().getStatus());
+        assertEquals(PaymentStatus.PENDING, bean(PaymentAttemptRepository.class).findById(p.getId()).orElseThrow().getStatus());
         assertEquals(0, bean(BalanceLogRepository.class).count());
     }
     @Test void promoCodeUseAndBalanceAreCommittedTogetherOnce() {
@@ -621,7 +802,7 @@ class AccountOperationsTest {
         UUID second = buyer.getAccount().getId();
         var referrals = bean(ReferralService.class);
         referrals.createReferral(first, payer); referrals.createReferral(second, first); referrals.createReferral(third, second);
-        var payment = bean(PlategaPaymentRepository.class).saveAndFlush(PlategaPayment.builder()
+        var payment = bean(PaymentAttemptRepository.class).saveAndFlush(PaymentAttempt.builder()
                 .account(accounts.requireAccount(payer)).transactionId("web-payment").amount(new BigDecimal("1000"))
                 .currency("RUB").paymentMethod(PaymentMethod.SBP).status(PaymentStatus.PENDING).build());
         when(bean(PlategaClient.class).getPayment("web-payment")).thenReturn(confirmedPayment("web-payment"));
@@ -656,11 +837,11 @@ class AccountOperationsTest {
     @Test void paymentConstraintsAreEnforcedBeforeProviderCall() {
         UUID id=bean(AccountService.class).createAccount(); var payments=bean(PaymentService.class);
         for(long amount:new long[]{0,99,10001}) assertThrows(IllegalArgumentException.class,
-                () -> payments.createPlategaPayment(amount,2,id,"https://example.invalid/ok","https://example.invalid/fail"));
-        assertThrows(IllegalArgumentException.class, () -> payments.createPlategaPayment(100L,999,id,"https://example.invalid/ok","https://example.invalid/fail"));
-        assertThrows(IllegalArgumentException.class, () -> payments.createPlategaPayment(100L,2,UUID.randomUUID(),"https://example.invalid/ok","https://example.invalid/fail"));
+                () -> payments.createTopUp(UUID.randomUUID(), amount,2,id,"buyer@example.com","https://example.invalid/ok","https://example.invalid/fail"));
+        assertThrows(IllegalArgumentException.class, () -> payments.createTopUp(UUID.randomUUID(), 100L,999,id,"buyer@example.com","https://example.invalid/ok","https://example.invalid/fail"));
+        assertThrows(IllegalArgumentException.class, () -> payments.createTopUp(UUID.randomUUID(), 100L,2,UUID.randomUUID(),"buyer@example.com","https://example.invalid/ok","https://example.invalid/fail"));
         verifyNoInteractions(bean(PlategaClient.class));
-        assertEquals(0,bean(PlategaPaymentRepository.class).count());
+        assertEquals(0,bean(PaymentAttemptRepository.class).count());
     }
 
     @Test void purchaseChangesOnlySelectedSubscriptionWithoutChannel() {
@@ -896,7 +1077,7 @@ class AccountOperationsTest {
     @Test void referralFailureRollsBackPaymentAndEveryLedgerEntry() {
         UUID payer=bean(AccountService.class).createAccount(), referrer=bean(AccountService.class).createAccount();
         bean(ReferralService.class).createReferral(referrer,payer);
-        var payment=bean(PlategaPaymentRepository.class).saveAndFlush(PlategaPayment.builder()
+        var payment=bean(PaymentAttemptRepository.class).saveAndFlush(PaymentAttempt.builder()
                 .account(bean(AccountService.class).requireAccount(payer)).transactionId("rollback-payment")
                 .amount(new BigDecimal("1000")).currency("RUB").paymentMethod(PaymentMethod.SBP).status(PaymentStatus.PENDING).build());
         when(bean(PlategaClient.class).getPayment("rollback-payment")).thenReturn(confirmedPayment("rollback-payment"));
@@ -907,17 +1088,17 @@ class AccountOperationsTest {
                     && failOnce.getAndSet(false)) throw new IllegalStateException("test failure");
         });
         assertThrows(IllegalStateException.class, () -> bean(PaymentService.class).checkPayment("rollback-payment",payer));
-        assertEquals(PaymentStatus.PENDING,bean(PlategaPaymentRepository.class).findById(payment.getId()).orElseThrow().getStatus());
+        assertEquals(PaymentStatus.PENDING,bean(PaymentAttemptRepository.class).findById(payment.getId()).orElseThrow().getStatus());
         assertEquals(0,balance.balance(payer)); assertEquals(0,balance.balance(referrer));
         assertEquals(0,bean(TopUpRepository.class).count()); assertEquals(0,bean(BalanceLogRepository.class).count());
         bean(PaymentPollingService.class).checkPendingPayments();
-        assertEquals(PaymentStatus.CONFIRMED,bean(PlategaPaymentRepository.class).findById(payment.getId()).orElseThrow().getStatus());
+        assertEquals(PaymentStatus.CONFIRMED,bean(PaymentAttemptRepository.class).findById(payment.getId()).orElseThrow().getStatus());
         assertEquals(1000,balance.balance(payer)); assertEquals(350,balance.balance(referrer));
         assertEquals(2,bean(TopUpRepository.class).count()); assertEquals(2,bean(BalanceLogRepository.class).count());
     }
 
     @org.springframework.boot.test.context.TestConfiguration @EnableTransactionManagement
-    @EnableJpaRepositories(basePackages = {"tg.configshop.repositories", "tg.configshop.external_api.pay.repositories"})
+    @EnableJpaRepositories(basePackages = "tg.configshop.repositories")
     @Import({BalanceServiceImpl.class, AccountService.class, SubscriptionAccessService.class, ReferralServiceImpl.class, PromoCodeServiceImpl.class,
             WithdrawalService.class, PaymentServiceImpl.class, PaymentPollingService.class, PaymentConfirmedListener.class, OperationsService.class,
             SubscriptionServiceImpl.class, SubscriptionPricing.class, TrafficPackageServiceImpl.class, DeviceService.class, DevicePurchaseService.class,
@@ -940,5 +1121,6 @@ class AccountOperationsTest {
         @Bean tg.configshop.external_api.remnawave.config.RemnawaveApiVersion apiVersion() { return new tg.configshop.external_api.remnawave.config.RemnawaveApiVersion(3); }
         @Bean tg.configshop.quartz.services.SchedulerService scheduler() { return mock(tg.configshop.quartz.services.SchedulerService.class); }
         @Bean PlategaClient plategaClient() { return mock(PlategaClient.class); }
+        @Bean YooKassaClient yooKassaClient() { return mock(YooKassaClient.class); }
     }
 }

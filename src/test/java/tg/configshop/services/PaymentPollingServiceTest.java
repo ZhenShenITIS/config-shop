@@ -5,8 +5,8 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.core.env.MapPropertySource;
 import tg.configshop.config.SpringConfig;
 import tg.configshop.constants.PaymentResult;
-import tg.configshop.external_api.pay.repositories.PlategaPaymentRepository;
-import tg.configshop.external_api.pay.repositories.PlategaPaymentRepository.PaymentSnapshot;
+import tg.configshop.repositories.PaymentAttemptRepository;
+import tg.configshop.repositories.PaymentAttemptRepository.PaymentSnapshot;
 
 import java.time.Instant;
 import java.util.List;
@@ -20,7 +20,7 @@ import static org.mockito.Mockito.*;
 
 class PaymentPollingServiceTest {
     @Test void springSchedulerUsesConfiguredIntervalWithoutUserAction() throws Exception {
-        var repository = mock(PlategaPaymentRepository.class);
+        var repository = mock(PaymentAttemptRepository.class);
         var payments = mock(PaymentService.class);
         var candidate = mock(PaymentSnapshot.class);
         UUID owner = UUID.randomUUID();
@@ -39,7 +39,7 @@ class PaymentPollingServiceTest {
         try (var context = new AnnotationConfigApplicationContext()) {
             context.getEnvironment().getPropertySources().addFirst(new MapPropertySource(
                     "polling-test", Map.of("payments.polling.interval", "20ms")));
-            context.registerBean(PlategaPaymentRepository.class, () -> repository);
+            context.registerBean(PaymentAttemptRepository.class, () -> repository);
             context.registerBean(PaymentService.class, () -> payments);
             context.register(SpringConfig.class, PaymentPollingService.class);
             context.refresh();

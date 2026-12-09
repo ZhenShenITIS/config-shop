@@ -1,7 +1,7 @@
 package tg.configshop.listeners;
 
 import tg.configshop.services.BalanceService;
-import tg.configshop.external_api.pay.repositories.PlategaPaymentRepository;
+import tg.configshop.repositories.PaymentAttemptRepository;
 import tg.configshop.external_api.pay.constants.PaymentStatus;
 
 import lombok.RequiredArgsConstructor;
@@ -28,7 +28,7 @@ public class PaymentConfirmedListener {
     private final AccountRepository accounts;
     private final TopUpRepository topUpRepository;
     private final BalanceService balanceService;
-    private final PlategaPaymentRepository payments;
+    private final PaymentAttemptRepository payments;
     private final ApplicationEventPublisher eventPublisher;
 
     private static final int MAX_REFERRAL_LEVELS = 3;

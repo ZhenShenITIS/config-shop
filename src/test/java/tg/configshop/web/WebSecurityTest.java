@@ -38,6 +38,8 @@ import tg.configshop.repositories.WebUserRepository;
 import tg.configshop.services.ExternalTrafficService;
 import tg.configshop.services.PaymentService;
 import tg.configshop.services.PlategaCallbackService;
+import tg.configshop.services.YooKassaNotificationService;
+import org.springframework.web.client.ResourceAccessException;
 import tg.configshop.services.SubscriptionChangeService;
 import tg.configshop.telegram.bot.WebhookBot;
 import tg.configshop.telegram.bot.WebhookController;
@@ -50,6 +52,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
 import java.util.Map;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -71,7 +74,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({WebSecurityConfig.class, WebJwtAuthenticationConverter.class, RemnawaveWebhookController.class,
         WebhookController.class, TelegramWebhookSecret.class, WebSecurityTest.TestRoutes.class,
-        PlategaWebhookController.class, WebTopUpController.class, WebRenewalController.class, WebAuthExceptionHandler.class})
+        PlategaWebhookController.class, YooKassaWebhookController.class, WebTopUpController.class, WebRenewalController.class, WebAuthExceptionHandler.class})
 @ActiveProfiles("dev")
 class WebSecurityTest {
     static final String SECRET_BASE64 = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZg==";
@@ -87,6 +90,7 @@ class WebSecurityTest {
     @MockitoBean WebhookBot webhookBot;
     @MockitoBean AlertService alerts;
     @MockitoBean PlategaCallbackService paymentCallbacks;
+    @MockitoBean YooKassaNotificationService yooKassaCallbacks;
     @MockitoBean PaymentService payments;
     @MockitoBean SubscriptionChangeService renewals;
 
@@ -122,6 +126,30 @@ class WebSecurityTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.error").value("unauthorized"));
         verifyNoInteractions(users);
+    }
+
+    @Test
+    void yooKassaWebhookValidatesEnvelopeAndRetriesTemporaryVerificationFailures() throws Exception {
+        String path = "/api/webhooks/yookassa";
+        var id = UUID.randomUUID();
+        String template = """
+                {"type":"%s","event":"%s","object":{"id":"%s","status":"untrusted","amount":{"value":"999999"}}}
+                """;
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content(template.formatted("invalid", "payment.succeeded", id))).andExpect(status().isBadRequest());
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content(template.formatted("notification", "payment.succeeded", "malformed"))).andExpect(status().isBadRequest());
+        verifyNoInteractions(yooKassaCallbacks);
+        for (String event : List.of("payment.succeeded", "payment.canceled", "refund.succeeded")) {
+            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                            .content(template.formatted("notification", event, id))).andExpect(status().isOk());
+        }
+        verify(yooKassaCallbacks, times(2)).reconcileYooKassaPayment(id.toString());
+        verify(yooKassaCallbacks).recordYooKassaRefund(id.toString());
+        doThrow(new ResourceAccessException("timeout")).when(yooKassaCallbacks).reconcileYooKassaPayment(id.toString());
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content(template.formatted("notification", "payment.succeeded", id))).andExpect(status().isServiceUnavailable());
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -184,6 +212,8 @@ class WebSecurityTest {
         mvc.perform(get(path + "/" + id)).andExpect(status().isUnauthorized());
         verifyNoInteractions(payments);
         when(payments.limits()).thenReturn(new PaymentLimits(100, 10_000));
+        when(payments.supportsNewTopUpMethod(2)).thenReturn(true);
+        when(payments.supportsNewTopUpMethod(11)).thenReturn(true);
         mvc.perform(get(path + "/options").header(HttpHeaders.AUTHORIZATION, authorization))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.defaultMethod").value(2));
         when(payments.getTopUp(id, ACCOUNT_ID)).thenReturn(Optional.of(

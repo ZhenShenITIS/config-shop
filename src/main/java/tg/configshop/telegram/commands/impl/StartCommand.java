@@ -11,6 +11,11 @@ import tg.configshop.constants.CommandName;
 import tg.configshop.telegram.dto.BotMessageParams;
 import tg.configshop.telegram.message_body.StartCommandBody;
 import tg.configshop.util.MessageUtils;
+import tg.configshop.services.PaymentService;
+import tg.configshop.telegram.TelegramUserService;
+import tg.configshop.telegram.message_body.TopUpMessage;
+
+import java.util.UUID;
 
 
 @Component
@@ -18,6 +23,8 @@ import tg.configshop.util.MessageUtils;
 public class StartCommand implements Command {
     private final CommandName commandName = CommandName.START;
     private final StartCommandBody startCommandBody;
+    private final TelegramUserService users;
+    private final PaymentService payments;
 
     @Override
     public CommandName getCommand() {
@@ -26,7 +33,10 @@ public class StartCommand implements Command {
 
     @Override
     public void handleCommand(Message message, TelegramClient telegramClient) {
-        BotMessageParams params = startCommandBody.getMessage(message.getFrom(), MessageUtils.getReferrerId(message));
+        String[] parts = message.getText().split("\\s+", 2);
+        BotMessageParams params = parts.length == 2 && parts[1].startsWith(TopUpMessage.START_PREFIX)
+                ? paymentStatus(message.getFrom().getId(), parts[1].substring(TopUpMessage.START_PREFIX.length()))
+                : startCommandBody.getMessage(message.getFrom(), MessageUtils.getReferrerId(message));
         SendMessage sendMessage = SendMessage
                 .builder()
                 .chatId(message.getChatId())
@@ -42,4 +52,16 @@ public class StartCommand implements Command {
     }
 
 
+    private BotMessageParams paymentStatus(long telegramId, String id) {
+        var missing = new BotMessageParams("Платёж не найден.", null);
+        try {
+            var accountId = users.accountId(telegramId);
+            var requestId = UUID.fromString(id);
+            if (payments.getTopUp(requestId, accountId).isEmpty()) return missing;
+            payments.checkTopUp(requestId, accountId);
+            return payments.getTopUp(requestId, accountId).map(TopUpMessage::forPayment).orElse(missing);
+        } catch (IllegalArgumentException e) {
+            return missing;
+        }
+    }
 }

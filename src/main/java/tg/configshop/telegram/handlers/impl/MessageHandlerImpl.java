@@ -10,6 +10,7 @@ import tg.configshop.constants.DialogStageName;
 import tg.configshop.telegram.containers.CommandContainer;
 import tg.configshop.telegram.containers.DialogStateContainer;
 import tg.configshop.telegram.handlers.MessageHandler;
+import tg.configshop.telegram.message_body.TopUpMessage;
 
 @AllArgsConstructor
 @Component
@@ -35,6 +36,10 @@ public class MessageHandlerImpl implements MessageHandler {
     }
 
     private void dispatch(Message message, TelegramClient telegramClient) {
+        if (message.hasText() && message.getText().startsWith("/start " + TopUpMessage.START_PREFIX)) {
+            commandContainer.retrieveCommand("/start").handleCommand(message, telegramClient);
+            return;
+        }
         DialogStageName stage = userStateRepository.get(message.getFrom().getId());
 
         if (!stage.equals(DialogStageName.NONE)) {

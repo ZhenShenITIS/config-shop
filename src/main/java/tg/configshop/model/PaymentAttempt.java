@@ -1,23 +1,28 @@
-package tg.configshop.external_api.pay.model;
+package tg.configshop.model;
 
-import tg.configshop.external_api.pay.converter.PaymentMethodConverter;
-
-import jakarta.persistence.*;
-import java.util.UUID;
-import java.time.Instant;
-import java.math.BigDecimal;
-import tg.configshop.model.Account;
+import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
+import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import tg.configshop.constants.PaymentProvider;
 import tg.configshop.external_api.pay.constants.PaymentMethod;
 import tg.configshop.external_api.pay.constants.PaymentStatus;
+import tg.configshop.external_api.pay.converter.PaymentMethodConverter;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Getter
@@ -26,14 +31,19 @@ import tg.configshop.external_api.pay.constants.PaymentStatus;
 @AllArgsConstructor
 @NoArgsConstructor
 @Table(name = "platega_payments")
-public class PlategaPayment {
+public class PaymentAttempt {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
     @Column(name = "request_id", unique = true)
     private UUID requestId;
-    @Column(name = "provider_payment_id", unique = true)
+    @Column(name = "provider_payment_id")
     private String transactionId;
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    private PaymentProvider provider = PaymentProvider.PLATEGA;
+    private String returnUrl;
+    private Instant firstRequestAt;
     @ManyToOne(optional = false)
     private Account account;
     @Builder.Default
