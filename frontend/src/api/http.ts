@@ -14,6 +14,7 @@ export class ApiError extends Error {
 }
 
 export type ErrorType<T> = ApiError & { readonly payload?: T };
+type ApiRequestInit = RequestInit & { responseType?: 'blob' };
 
 export function useSession() {
   return useSyncExternalStore(subscribe, () => sessionStatus);
@@ -39,18 +40,20 @@ export async function withSessionLock<T>(action: () => Promise<T>): Promise<T> {
   return navigator.locks ? await navigator.locks.request('config-shop-session', action) : action();
 }
 
-async function request<T>(url: string, options: RequestInit, token?: string): Promise<T> {
+async function request<T>(url: string, { responseType, ...options }: ApiRequestInit, token?: string): Promise<T> {
   const headers = new Headers(options.headers);
-  headers.set('Accept', 'application/json');
+  headers.set('Accept', responseType === 'blob' ? 'image/jpeg, image/png, application/json' : 'application/json');
   if (token) headers.set('Authorization', 'Bearer ' + token);
   const response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
 
   if (!response.ok) {
     const payload = await response.json().catch(() => undefined);
-    throw new ApiError(response.status, payload?.error ?? 'request_failed',
-      payload?.message ?? 'Не удалось выполнить запрос. Попробуйте ещё раз.');
+    const message = response.status === 413 ? 'Файл превышает допустимый размер.'
+      : 'Не удалось выполнить запрос. Попробуйте ещё раз.';
+    throw new ApiError(response.status, payload?.error ?? 'request_failed', payload?.message ?? message);
   }
   if (response.status === 204) return undefined as T;
+  if (responseType === 'blob') return response.blob() as Promise<T>;
   return response.json() as Promise<T>;
 }
 
@@ -76,7 +79,7 @@ export function restoreSession(): Promise<string | undefined> {
   return refreshPromise;
 }
 
-export async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(url: string, options: ApiRequestInit = {}): Promise<T> {
   const authenticated = url === '/api/me' || url.startsWith('/api/me/') || url.startsWith('/api/admin/')
     || url === '/api/auth/link-telegram';
   if (!authenticated) return request<T>(url, options);

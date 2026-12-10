@@ -53,6 +53,7 @@ const queryClient = new QueryClient({
 });
 
 const AdminPage = lazy(() => import('./admin').then(module => ({ default: module.AdminPage })));
+const CustomerSupportPage = lazy(() => import('./support-chat').then(module => ({ default: module.CustomerSupportPage })));
 
 function RequireSession() {
   const session = useSession();
@@ -68,8 +69,9 @@ function RequireSession() {
   if (session === 'anonymous') {
     const login = new URLSearchParams();
     if (pathname === '/link-telegram.html' || pathname === '/dashboard/history') login.set('next', pathname);
-    if (pathname === '/dashboard' && new URLSearchParams(search).get('view') === 'admin') {
-      login.set('next', '/dashboard?view=admin');
+    const view = new URLSearchParams(search).get('view');
+    if (pathname === '/dashboard' && (view === 'admin' || view === 'support')) {
+      login.set('next', '/dashboard?view=' + view);
     }
     const topUp = new URLSearchParams(search).get('topUp');
     if (pathname === '/dashboard' && topUp) login.set('topUp', topUp);
@@ -80,9 +82,10 @@ function RequireSession() {
 
 function DashboardRoute() {
   const { search } = useLocation();
-  if (new URLSearchParams(search).get('view') !== 'admin') return <DashboardPage />;
-  return <Suspense fallback={<div className="site-inner page-section"><Loader aria-label="Загружаем админку" /></div>}>
-    <AdminPage />
+  const view = new URLSearchParams(search).get('view');
+  if (view !== 'admin' && view !== 'support') return <DashboardPage />;
+  return <Suspense fallback={<div className="site-inner page-section"><Loader aria-label="Загружаем страницу" /></div>}>
+    {view === 'admin' ? <AdminPage /> : <CustomerSupportPage />}
   </Suspense>;
 }
 

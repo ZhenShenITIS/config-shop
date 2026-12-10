@@ -239,6 +239,81 @@ paths:
                   page: { type: integer }
                   totalPages: { type: integer }
         default: { $ref: '#/components/responses/Error' }
+  /api/me/support/messages:
+    get:
+      operationId: getSupportMessages
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/SupportBefore' }]
+      responses:
+        '200': { $ref: '#/components/responses/SupportHistory' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: sendSupportMessage
+      security: [{ bearerAuth: [] }]
+      requestBody: { $ref: '#/components/requestBodies/SupportMessage' }
+      responses:
+        '201': { $ref: '#/components/responses/SupportMessage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/me/support/messages/{messageId}/photo:
+    get:
+      operationId: getSupportPhoto
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/SupportMessageId' }]
+      responses:
+        '200': { $ref: '#/components/responses/SupportPhoto' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/support/chats:
+    get:
+      operationId: getAdminSupportChats
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: search
+          in: query
+          schema: { type: string, maxLength: 320 }
+        - name: awaitingReply
+          in: query
+          schema: { type: boolean, default: false }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: Recent chats matching the search and filter
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasNext]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/SupportChat' } }
+                  hasNext: { type: boolean }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/support/chats/{accountId}/messages:
+    parameters: [{ $ref: '#/components/parameters/SupportAccountId' }]
+    get:
+      operationId: getAdminSupportMessages
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/SupportBefore' }]
+      responses:
+        '200': { $ref: '#/components/responses/SupportHistory' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: sendAdminSupportMessage
+      security: [{ bearerAuth: [] }]
+      requestBody: { $ref: '#/components/requestBodies/SupportMessage' }
+      responses:
+        '201': { $ref: '#/components/responses/SupportMessage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/support/chats/{accountId}/messages/{messageId}/photo:
+    get:
+      operationId: getAdminSupportPhoto
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SupportAccountId'
+        - $ref: '#/components/parameters/SupportMessageId'
+      responses:
+        '200': { $ref: '#/components/responses/SupportPhoto' }
+        default: { $ref: '#/components/responses/Error' }
   /api/me/dashboard:
     get:
       operationId: getDashboard
@@ -447,6 +522,21 @@ components:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
     refreshCookie: { type: apiKey, in: cookie, name: __Host-config_shop_refresh }
   parameters:
+    SupportBefore:
+      name: before
+      in: query
+      description: Return messages before this message ID in the same conversation
+      schema: { type: string, format: uuid }
+    SupportAccountId:
+      name: accountId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SupportMessageId:
+      name: messageId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     AdminResourceId:
       name: id
       in: path
@@ -467,12 +557,39 @@ components:
       required: true
       schema: { type: string, enum: ['1'] }
   requestBodies:
+    SupportMessage:
+      required: true
+      description: Text, one photo, or both
+      content:
+        multipart/form-data:
+          schema:
+            $ref: '#/components/schemas/SupportMessageInput'
+          encoding:
+            photo:
+              contentType: image/jpeg, image/png
     Email:
       required: true
       content:
         application/json:
           schema: { $ref: '#/components/schemas/EmailRequest' }
   responses:
+    SupportMessage:
+      description: Stored message, including on retry with the same request ID
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SupportMessage' }
+    SupportHistory:
+      description: Conversation history in chronological order within the page
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SupportHistory' }
+    SupportPhoto:
+      description: Private photo belonging to a message in this conversation
+      content:
+        image/jpeg:
+          schema: { type: string, format: binary }
+        image/png:
+          schema: { type: string, format: binary }
     AdminAccount:
       description: Account details for administration
       content:
@@ -514,6 +631,38 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
   schemas:
+    SupportMessageInput:
+      type: object
+      required: [requestId]
+      properties:
+        requestId: { type: string, format: uuid }
+        text: { type: string, maxLength: 4000 }
+        photo: { type: string, format: binary }
+    SupportMessage:
+      type: object
+      required: [id, sender, hasPhoto, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        sender: { type: string, enum: [CUSTOMER, SUPPORT] }
+        text: { type: string, nullable: true }
+        hasPhoto: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    SupportHistory:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/SupportMessage' } }
+        nextBefore: { type: string, format: uuid, nullable: true }
+    SupportChat:
+      type: object
+      required: [accountId, email, awaitingReply, hasPhoto, updatedAt]
+      properties:
+        accountId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        awaitingReply: { type: boolean }
+        preview: { type: string, nullable: true }
+        hasPhoto: { type: boolean }
+        updatedAt: { type: string, format: date-time }
     WebProfile:
       type: object
       required: [webUserId, accountId, email, emailVerifiedAt, admin]

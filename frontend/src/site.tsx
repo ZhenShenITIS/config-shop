@@ -36,7 +36,7 @@ export function Layout() {
   const { pathname, hash, search } = useLocation();
   const profile = useGetMe({ query: { enabled: signedIn } });
   const admin = signedIn && profile.isSuccess && profile.data.admin;
-  const inAdmin = pathname === '/dashboard' && new URLSearchParams(search).get('view') === 'admin';
+  const view = pathname === '/dashboard' ? new URLSearchParams(search).get('view') : null;
 
   useEffect(() => { void restoreSession().catch(() => undefined); }, []);
   useEffect(() => {
@@ -54,7 +54,10 @@ export function Layout() {
             aria-current={pathname === '/' && hash === '#features' ? 'location' : undefined}>
             Возможности
           </Link>
-          {admin && <Link className="nav-link" to="/dashboard?view=admin" aria-current={inAdmin ? 'page' : undefined}>
+          {signedIn && <Link className="nav-link" to="/dashboard?view=support" aria-current={view === 'support' ? 'page' : undefined}>
+            Поддержка
+          </Link>}
+          {admin && <Link className="nav-link" to="/dashboard?view=admin" aria-current={view === 'admin' ? 'page' : undefined}>
             Админка
           </Link>}
         </nav>
@@ -67,8 +70,10 @@ export function Layout() {
               </Menu.Target>
               <Menu.Dropdown>
                 <Menu.Item component={Link} to="/#features">Возможности</Menu.Item>
+                {signedIn && <Menu.Item component={Link} to="/dashboard?view=support"
+                  aria-current={view === 'support' ? 'page' : undefined}>Поддержка</Menu.Item>}
                 {admin && <Menu.Item component={Link} to="/dashboard?view=admin"
-                  aria-current={inAdmin ? 'page' : undefined}>Админка</Menu.Item>}
+                  aria-current={view === 'admin' ? 'page' : undefined}>Админка</Menu.Item>}
                 {!signedIn && <Menu.Item component={Link} to="/login">Войти</Menu.Item>}
               </Menu.Dropdown>
             </Menu>

@@ -1,6 +1,7 @@
 import { Alert, Button, Group, Loader, Modal, Radio, Stack, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { Link } from 'react-router';
 import {
   getGetDashboardQueryKey, getGetSubscriptionQueryKey, useGetTrafficPackages, usePurchaseTraffic,
   type TrafficPurchase, type TrafficPurchaseRequest,
@@ -104,7 +105,7 @@ export function TrafficPurchaseAction({ accountId, id, balance, canStart = true 
             Списано {money.format(result.price)}. Начисление {result.trafficGb} ГБ требует проверки.
             <Text size="sm" mt="xs" style={{ overflowWrap: 'anywhere' }}>Номер покупки {result.id}</Text>
           </Alert>
-          {result.supportUrl && <Button component="a" href={result.supportUrl} variant="light">Связаться с поддержкой</Button>}
+          <Button component={Link} to="/dashboard?view=support" variant="light">Связаться с поддержкой</Button>
           <Button variant="subtle" onClick={() => {
             clearAttempt();
             setResult(undefined);

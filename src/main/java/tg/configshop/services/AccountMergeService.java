@@ -49,7 +49,7 @@ public class AccountMergeService {
                 WHERE account_id = :move AND source_payment_id IS NOT NULL AND original_reward_account_id IS NULL
                 """).param("move", move).update();
         for (String table : new String[]{"bot_users", "web_users", "remnawave_subscriptions", "platega_payments",
-                "purchases", "top_ups", "withdrawals", "balance_log", "promo_code_uses"}) {
+                "purchases", "top_ups", "withdrawals", "balance_log", "promo_code_uses", "support_messages"}) {
             moveReference(table, "account_id", keep, move);
         }
         moveReference("promo_codes", "referrer_id", keep, move);

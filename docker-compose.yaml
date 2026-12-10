@@ -11,6 +11,8 @@ services:
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD}
     restart: always
+    volumes:
+      - support_photos:/app/data/support-photos
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:$${SERVER_PORT:-8080}/actuator/health || exit 1"]
       interval: 10s
@@ -59,6 +61,7 @@ services:
 volumes:
   pg_data:
   grafana_data:
+  support_photos:
 
 networks:
   remnawave-network:

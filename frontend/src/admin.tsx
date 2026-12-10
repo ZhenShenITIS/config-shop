@@ -4,7 +4,7 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
-import { Search, Ticket, Users } from 'lucide-react';
+import { MessageCircle, Search, Ticket, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -15,6 +15,7 @@ import {
 import { ApiError } from './api/http';
 import { ErrorAlert } from './auth';
 import { OperationRows } from './history';
+import { AdminSupportChats, type ChatSelection } from './support-chat';
 
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 });
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
@@ -31,6 +32,12 @@ export function AdminPage() {
   const [tab, setTab] = useState('accounts');
   const [query, setQuery] = useState('');
   const [input, setInput] = useState('');
+  const [selectedChat, setSelectedChat] = useState<ChatSelection>();
+
+  function openChat(chat: ChatSelection) {
+    setSelectedChat(chat);
+    setTab('chats');
+  }
 
   function openAccount(id: string) {
     setInput(id);
@@ -39,7 +46,7 @@ export function AdminPage() {
   }
 
   return <section className="dashboard-section">
-    <Stack className="site-inner page-section" gap="lg">
+    <Stack className={`site-inner page-section${tab === 'chats' ? ' admin-chats-page' : ''}`} gap="lg">
       <Title order={1} className="page-title">Админка</Title>
       {profile.isPending ? <Loader size="sm" aria-label="Проверяем права доступа" />
         : profile.isError ? <Stack align="flex-start"><ErrorAlert error={profile.error} />
@@ -47,8 +54,9 @@ export function AdminPage() {
         : !profile.data?.admin ? <Alert color="red" title="Нет доступа">
           <Button component={Link} to="/dashboard" variant="subtle">В личный кабинет</Button>
         </Alert> : <Tabs value={tab} onChange={value => value && setTab(value)} keepMounted={false}>
-          <Tabs.List mb="lg">
+          <Tabs.List className="admin-tabs" mb="lg">
             <Tabs.Tab value="accounts" leftSection={<Users size={17} />}>Аккаунты</Tabs.Tab>
+            <Tabs.Tab value="chats" leftSection={<MessageCircle size={17} />}>Чаты</Tabs.Tab>
             <Tabs.Tab value="promos" leftSection={<Ticket size={17} />}>Промокоды</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="accounts">
@@ -66,8 +74,11 @@ export function AdminPage() {
                   </Group>
                 </form>
               </Paper>
-              {query && <AccountResult key={query} query={query} />}
+              {query && <AccountResult key={query} query={query} openChat={openChat} />}
             </Stack>
+          </Tabs.Panel>
+          <Tabs.Panel value="chats">
+            <AdminSupportChats selected={selectedChat} onSelect={setSelectedChat} onOpenAccount={openAccount} />
           </Tabs.Panel>
           <Tabs.Panel value="promos"><Promos openAccount={openAccount} /></Tabs.Panel>
         </Tabs>}
@@ -75,7 +86,7 @@ export function AdminPage() {
   </section>;
 }
 
-function AccountResult({ query }: { query: string }) {
+function AccountResult({ query, openChat }: { query: string; openChat: (chat: ChatSelection) => void }) {
   const client = useQueryClient();
   const result = useFindAdminAccount({ query }, { query: { staleTime: 0 } });
   const account = result.data;
@@ -84,6 +95,7 @@ function AccountResult({ query }: { query: string }) {
   if (result.isPending) return <Loader size="sm" aria-label="Ищем аккаунт" />;
   if (result.isError) return <ErrorAlert error={result.error} />;
   if (!account) return null;
+  const { email } = account;
 
   function update(details: AdminAccount) {
     client.setQueryData(getFindAdminAccountQueryKey({ query }), details);
@@ -98,6 +110,8 @@ function AccountResult({ query }: { query: string }) {
         {account.telegramIds.length > 0 && <Text size="sm" className="admin-identifier">
           Telegram ID {account.telegramIds.join(', ')}
         </Text>}
+        {email && <Button variant="light" size="sm" mt="xs" w="fit-content" leftSection={<MessageCircle size={17} />}
+          onClick={() => openChat({ accountId: account.id, email })}>Открыть чат</Button>}
       </Stack>
     </Paper>
     <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="lg">

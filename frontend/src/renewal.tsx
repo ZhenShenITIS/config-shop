@@ -1,6 +1,7 @@
 import { Alert, Button, Group, Loader, Modal, Radio, Stack, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import {
   getGetDashboardQueryKey, getGetRenewalStatusQueryKey, getGetSubscriptionQueryKey,
   useConfirmRenewal, useGetRenewalOptions, useGetRenewalStatus,
@@ -227,7 +228,7 @@ function OperationStatus({ operation, balance, refreshTerms, topUp }: {
           <Text size="sm">{operation.charged ? 'Средства списаны.' : 'Списания не было.'}</Text>
           {expiry && <Text size="sm">Подписка действует до {expiry}.</Text>}
           <Text size="sm" style={{ overflowWrap: 'anywhere' }}>Номер операции {operation.id}</Text>
-          {operation.supportUrl && <Text component="a" href={operation.supportUrl} size="sm" td="underline">Написать в поддержку</Text>}
+          <Text component={Link} to="/dashboard?view=support" size="sm" td="underline">Написать в поддержку</Text>
         </Stack>
       </Alert>;
     case 'APPLIED':

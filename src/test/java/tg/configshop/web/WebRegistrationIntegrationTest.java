@@ -5,6 +5,7 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -19,6 +20,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -60,6 +62,11 @@ import tg.configshop.telegram.handlers.CallbackQueryHandler;
 import tg.configshop.telegram.handlers.MessageHandler;
 import tg.configshop.telegram.message_body.StartCommandBody;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Collection;
@@ -81,6 +88,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -96,6 +104,7 @@ class WebRegistrationIntegrationTest {
     private static final String REFRESH_COOKIE = "__Host-config_shop_refresh";
     private static final String CSRF_HEADER = "X-CSRF-Protection";
     @Container static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+    @TempDir static Path supportPhotos;
     @MockitoBean TelegramClient telegram;
     @MockitoBean RemnawaveClient remote;
     @MockitoBean JavaMailSender sender;
@@ -126,6 +135,8 @@ class WebRegistrationIntegrationTest {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("support.photos.directory", () -> supportPhotos.toString());
+        registry.add("web.auth.admin-emails", () -> "support-operator@example.com");
     }
 
     @BeforeEach
@@ -621,6 +632,82 @@ class WebRegistrationIntegrationTest {
     }
 
     @Test
+    void supportChatExchangesPrivatePhotosAndSurvivesAccountMerge() throws Exception {
+        when(clock.instant()).thenReturn(Instant.now());
+        UUID telegramAccount = accounts.saveAndFlush(Account.builder().build()).getId();
+        UUID customerAccount = accounts.saveAndFlush(Account.builder().build()).getId();
+        UUID otherAccount = accounts.saveAndFlush(Account.builder().build()).getId();
+        jdbc.update("UPDATE accounts SET created_at = created_at - interval '1 day' WHERE id = ?", telegramAccount);
+        jdbc.update("INSERT INTO bot_users(telegram_id, account_id) VALUES (?, ?)", 42L, telegramAccount);
+        var customer = verifiedWebUser(customerAccount, "support-client@example.com");
+        var operator = verifiedWebUser(accounts.saveAndFlush(Account.builder().build()).getId(), "support-operator@example.com");
+        var other = verifiedWebUser(otherAccount, "support-other@example.com");
+        String customerToken = authorization(customer.getEmail());
+        String adminToken = authorization(operator.getEmail());
+        String otherToken = authorization(other.getEmail());
+        String clientMessages = "/api/me/support/messages";
+        String adminList = "/api/admin/support/chats";
+        String adminMessages = adminList + "/" + customerAccount + "/messages";
+
+        mvc.perform(get(clientMessages)).andExpect(status().isUnauthorized());
+        mvc.perform(get(adminList).header(HttpHeaders.AUTHORIZATION, customerToken)).andExpect(status().isForbidden());
+        mvc.perform(multipart(adminMessages).param("requestId", UUID.randomUUID().toString()).param("text", "Hello")
+                .header(HttpHeaders.AUTHORIZATION, customerToken)).andExpect(status().isForbidden());
+        mvc.perform(multipart(clientMessages).file(new MockMultipartFile("photo", "fake.png", "image/png", new byte[]{1, 2}))
+                .param("requestId", UUID.randomUUID().toString()).header(HttpHeaders.AUTHORIZATION, customerToken))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_photo"));
+
+        var png = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(12, 12, BufferedImage.TYPE_INT_RGB), "png", png));
+        byte[] image = png.toByteArray();
+        var photo = new MockMultipartFile("photo", "screen.png", "image/png", image);
+        String requestId = UUID.randomUUID().toString();
+        var firstResponse = mvc.perform(multipart(clientMessages).file(photo).param("requestId", requestId)
+                        .param("text", "Проверьте оплату").header(HttpHeaders.AUTHORIZATION, customerToken))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.sender").value("CUSTOMER"))
+                .andExpect(jsonPath("$.hasPhoto").value(true)).andReturn().getResponse();
+        String message = new ObjectMapper().readTree(firstResponse.getContentAsString()).get("id").asText();
+        mvc.perform(multipart(clientMessages).file(photo).param("requestId", requestId)
+                        .param("text", "Проверьте оплату").header(HttpHeaders.AUTHORIZATION, customerToken))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(message));
+        try (var files = Files.list(supportPhotos)) {
+            assertEquals(1, files.count());
+        }
+
+        mvc.perform(get(adminList).param("search", "support-client").param("awaitingReply", "true")
+                        .header(HttpHeaders.AUTHORIZATION, adminToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].accountId").value(customerAccount.toString()))
+                .andExpect(jsonPath("$.items[0].preview").value("Проверьте оплату"));
+        mvc.perform(get(clientMessages).header(HttpHeaders.AUTHORIZATION, otherToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get(clientMessages + "/" + message + "/photo").header(HttpHeaders.AUTHORIZATION, otherToken))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(adminList + "/" + otherAccount + "/messages/" + message + "/photo")
+                        .header(HttpHeaders.AUTHORIZATION, adminToken)).andExpect(status().isNotFound());
+        mvc.perform(get(adminMessages + "/" + message + "/photo").header(HttpHeaders.AUTHORIZATION, adminToken))
+                .andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_PNG))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")).andExpect(content().bytes(image));
+
+        var replyResponse = mvc.perform(multipart(adminMessages).file(photo).param("requestId", UUID.randomUUID().toString())
+                        .header(HttpHeaders.AUTHORIZATION, adminToken))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.sender").value("SUPPORT")).andReturn().getResponse();
+        String reply = new ObjectMapper().readTree(replyResponse.getContentAsString()).get("id").asText();
+        mvc.perform(get(adminMessages).param("before", reply).header(HttpHeaders.AUTHORIZATION, adminToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(message));
+        mvc.perform(get(adminList).param("awaitingReply", "true").header(HttpHeaders.AUTHORIZATION, adminToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+
+        assertEquals(telegramAccount, telegramLinks.redeem(42L, telegramLinks.issue(customer.getId()).code()));
+        String mergedToken = authorization(customer.getEmail());
+        mvc.perform(get(clientMessages).header(HttpHeaders.AUTHORIZATION, mergedToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(message)).andExpect(jsonPath("$.items[1].id").value(reply));
+        mvc.perform(get(clientMessages + "/" + reply + "/photo").header(HttpHeaders.AUTHORIZATION, mergedToken))
+                .andExpect(status().isOk()).andExpect(content().bytes(image));
+    }
+
+    @Test
     void codeExpiresAndOnlyOneTelegramProfileCanRedeemAReplacement() throws Exception {
         UUID webAccount = accounts.saveAndFlush(Account.builder().build()).getId();
         var webUser = verifiedWebUser(webAccount, "user@example.com");
@@ -717,6 +804,11 @@ class WebRegistrationIntegrationTest {
 
     private ResultActions login(String email, String password) throws Exception {
         return mvc.perform(postJson("/api/auth/login", Map.of("email", email, "password", password)));
+    }
+
+    private String authorization(String email) throws Exception {
+        var response = login(email, PASSWORD).andExpect(status().isOk()).andReturn().getResponse();
+        return "Bearer " + new ObjectMapper().readTree(response.getContentAsString()).get("accessToken").asText();
     }
 
     private Cookie loginCookie(String email, String password) throws Exception {

@@ -11,7 +11,8 @@ import tg.configshop.web.admin.AdminController;
 
 @RestControllerAdvice(assignableTypes = {WebRegistrationController.class, WebAuthenticationController.class,
         WebDashboardController.class, WebOperationsController.class, WebTopUpController.class,
-        WebRenewalController.class, WebPromoCodeController.class, WebTrafficPurchaseController.class, AdminController.class})
+        WebRenewalController.class, WebPromoCodeController.class, WebTrafficPurchaseController.class,
+        WebSupportChatController.class, AdminController.class})
 public class WebAuthExceptionHandler {
     @ExceptionHandler(WebAuthException.class)
     public ResponseEntity<ErrorResponse> authError(WebAuthException exception) {

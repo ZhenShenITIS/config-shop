@@ -43,6 +43,7 @@ CLAUDE.md
 *.dump.partial
 /full_backup.sql
 /backups/
+/data/support-photos/
 
 /frontend/node_modules/
 /frontend/dist/

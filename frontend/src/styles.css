@@ -288,6 +288,63 @@ form .crump-button[type="submit"] { min-height: 44px; }
   font: inherit;
 }
 
+.admin-chats-page { padding-block-start: clamp(24px, 4vw, 48px); }
+.support-admin-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  gap: 16px;
+}
+.support-sidebar, .support-thread { min-width: 0; overflow: hidden; }
+.support-chat-list { max-height: clamp(280px, 55vh, 590px); overflow-y: auto; }
+.support-chat-row {
+  display: block;
+  width: 100%;
+  padding: 11px 16px;
+  border-top: 1px solid var(--crump-rule);
+}
+.support-chat-row:hover, .support-chat-row[aria-current] { background: var(--mantine-color-sky-0); }
+.support-chat-row[aria-current] { box-shadow: inset 3px 0 var(--crump-link); }
+.support-empty-thread {
+  min-height: 360px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  color: var(--crump-muted);
+}
+.support-thread-header { border-bottom: 1px solid var(--crump-rule); }
+.support-thread-name, .support-file { min-width: 0; max-width: 100%; }
+.support-back { display: none; }
+.support-viewport {
+  height: clamp(210px, calc(100dvh - 490px), 540px);
+  overflow: auto;
+  overflow-anchor: none;
+  padding: 16px;
+  background: #f8fafb;
+}
+.support-messages { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.support-bubble {
+  justify-self: start;
+  max-width: min(85%, 620px);
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--crump-rule);
+  background: var(--crump-white);
+}
+.support-bubble[data-own] { justify-self: end; background: var(--mantine-color-sky-1); }
+.support-message-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.support-composer { padding: 14px 16px; border-top: 1px solid var(--crump-rule); }
+.support-photo { display: block; max-width: 100%; max-height: 72vh; margin: auto; object-fit: contain; }
+
+@media (max-width: 760px) {
+  .admin-tabs .mantine-Tabs-tab { padding-inline: 10px; }
+  .support-admin-grid { grid-template-columns: minmax(0, 1fr); }
+  .support-admin-grid[data-open] .support-sidebar, .support-empty-thread { display: none; }
+  .support-back { display: inline-flex; }
+  .support-viewport { height: clamp(200px, calc(100dvh - 510px), 420px); }
+}
+
 .subscription-tabs { align-self: flex-start; max-width: 100%; overflow-x: auto; background: var(--crump-soft); }
 .subscription-tabs .mantine-SegmentedControl-label { white-space: nowrap; }
 .subscription-stats > div { padding: 18px; border-radius: 8px; background: var(--crump-soft); }

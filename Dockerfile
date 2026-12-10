@@ -19,6 +19,7 @@ FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
 RUN addgroup -S botgroup && adduser -S botuser -G botgroup
+RUN install -d -o botuser -g botgroup /app/data/support-photos
 USER botuser
 
 COPY --from=extractor /app/dependencies/ ./
