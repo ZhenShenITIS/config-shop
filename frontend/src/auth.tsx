@@ -150,7 +150,6 @@ export function ConfirmPage() {
     {confirm.data ? (
       <>
         <Alert color={confirm.data.trialCreated ? 'teal' : 'yellow'}>{confirm.data.message}</Alert>
-        {!confirm.data.trialCreated && <Text size="sm">Номер аккаунта для поддержки <code>{confirm.data.accountId}</code></Text>}
         <Button component={Link} to="/login">Перейти ко входу</Button>
       </>
     ) : (

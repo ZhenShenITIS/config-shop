@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Group, Loader, Paper, Progress, SegmentedControl, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Copy, ExternalLink, History, LogOut, Send, Wallet } from 'lucide-react';
+import { CalendarClock, Copy, History, LogOut, Send, Wallet } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -10,7 +10,7 @@ import {
 } from './api/generated/configShop';
 import { ApiError, setSession, withSessionLock } from './api/http';
 import { AuthCard, ErrorAlert } from './auth';
-import { loadRenewalDrafts, RenewalDialog, storeRenewalDrafts, type RenewalDraft } from './renewal';
+import { initialAccessId, loadRenewalDrafts, RenewalDialog, storeRenewalDrafts, type RenewalDraft } from './renewal';
 import { PromoCodeAction } from './promo-code';
 import { TopUpAction } from './top-up';
 import { TrafficPurchaseAction } from './traffic-purchase';
@@ -49,10 +49,10 @@ function DashboardView({ account }: { account: Dashboard }) {
   const [search] = useSearchParams();
   const [drafts, setDrafts] = useState(() => loadRenewalDrafts(account.accountId));
   const draftsRef = useRef(drafts);
-  const returning = account.subscriptions.find(({ id }) => search.has('topUp') && drafts[id]?.topUpId === search.get('topUp'));
-  const [renewalId, setRenewalId] = useState(() => returning ? undefined
-    : account.subscriptions.find(({ id }) => drafts[id]?.attempt)?.id);
-  const [selected, setSelected] = useState(returning?.id ?? renewalId);
+  const purchaseTargets = [...account.subscriptions.map(({ id }) => id), initialAccessId];
+  const returning = purchaseTargets.find(id => search.has('topUp') && drafts[id]?.topUpId === search.get('topUp'));
+  const [renewalId, setRenewalId] = useState(() => returning ? undefined : purchaseTargets.find(id => drafts[id]?.attempt));
+  const [selected, setSelected] = useState(returning ?? renewalId);
   const [renewalTopUp, setRenewalTopUp] = useState<{ subscriptionId: string; amount: number }>();
   const [leaving, setLeaving] = useState(false);
   const queryClient = useQueryClient();
@@ -100,16 +100,19 @@ function DashboardView({ account }: { account: Dashboard }) {
   }
 
   function resumeAfterTopUp(topUpId: string) {
-    const item = account.subscriptions.find(({ id }) => draftsRef.current[id]?.topUpId === topUpId);
-    if (!item) return;
+    const previous = purchaseTargets.find(id => draftsRef.current[id]?.topUpId === topUpId);
+    if (!previous) return;
+    const target = previous === initialAccessId && subscription ? subscription.id : previous;
     try {
-      saveDraft(item.id, { days: draftsRef.current[item.id].days });
+      const days = draftsRef.current[previous].days;
+      if (target !== previous) saveDraft(previous, {});
+      saveDraft(target, { days });
     } catch {
       showStorageError();
     }
-    void queryClient.invalidateQueries({ queryKey: getGetRenewalOptionsQueryKey(item.id) });
-    setSelected(item.id);
-    setRenewalId(item.id);
+    void queryClient.invalidateQueries({ queryKey: getGetRenewalOptionsQueryKey(target) });
+    setSelected(target);
+    setRenewalId(target);
   }
 
   async function signOut() {
@@ -161,24 +164,33 @@ function DashboardView({ account }: { account: Dashboard }) {
       <Stack gap="lg">
         <Group gap="sm">
           <CalendarClock className="tile-icon" size={24} strokeWidth={1.75} aria-hidden="true" />
-          <Title order={2} size="h3">Подписки</Title>
+          <Title order={2} size="h3">Доступ к VPN</Title>
         </Group>
         {account.subscriptions.length > 1 && <SegmentedControl
-          aria-label="Выбрать подписку"
+          aria-label="Выбрать подключение"
           value={subscription?.id}
           onChange={setSelected}
-          data={account.subscriptions.map(({ id }, index) => ({ value: id, label: 'Подписка ' + (index + 1) }))}
+          data={account.subscriptions.map(({ id }, index) => ({ value: id, label: 'Подключение ' + (index + 1) }))}
         />}
         {subscription
           ? <SubscriptionView key={subscription.id} id={subscription.id} accountId={account.accountId} balance={account.balance}
               hasRenewal={Boolean(drafts[subscription.id]?.attempt)} renew={() => openRenewal(subscription.id)} />
-          : <Text c="dimmed">У вас пока нет подписок.</Text>}
+          : <Stack align="flex-start" gap="sm">
+              <Text c="dimmed">У вас пока нет доступа к VPN.</Text>
+              <Button onClick={() => openRenewal(initialAccessId)}>
+                {drafts[initialAccessId]?.attempt ? 'Проверить покупку' : 'Купить доступ'}
+              </Button>
+            </Stack>}
+        {subscription && drafts[initialAccessId]?.attempt && (
+          <Button variant="light" onClick={() => openRenewal(initialAccessId)}>Проверить первую покупку</Button>
+        )}
         <PromoCodeAction subscriptionId={subscription?.id} />
       </Stack>
     </Paper>
-    {account.subscriptions.map(({ id }, index) => drafts[id] && (
+    {purchaseTargets.map((id, index) => drafts[id] && (
       <RenewalDialog key={id} id={id} balance={account.balance} draft={drafts[id]}
-        title={account.subscriptions.length > 1 ? 'Продление подписки ' + (index + 1) : 'Продление подписки'}
+        title={id === initialAccessId ? 'Покупка доступа' : account.subscriptions.length > 1
+          ? 'Продление подключения ' + (index + 1) : 'Продление доступа'}
         opened={renewalId === id} onChange={draft => saveDraft(id, draft)} onClose={() => setRenewalId(undefined)}
         onTopUp={(days, amount) => openRenewalTopUp(id, days, amount)} />
     ))}
@@ -193,10 +205,11 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew }: {
   renew: () => void;
 }) {
   const subscription = useGetSubscription(id);
+  const awaitingFirstActivation = subscription.data && Date.parse(subscription.data.expiresAt) === 0;
   const renewButton = <Button variant="light" onClick={renew}>
-    {hasRenewal ? 'Проверить продление' : 'Продлить'}
+    {hasRenewal ? 'Проверить продление' : awaitingFirstActivation ? 'Купить доступ' : 'Продлить'}
   </Button>;
-  if (subscription.isPending) return <Loader aria-label="Загружаем подписку" size="sm" />;
+  if (subscription.isPending) return <Loader aria-label="Загружаем данные доступа" size="sm" />;
   if (!subscription.data) return <Stack align="flex-start">
     <ErrorAlert error={subscription.error} />
     <Group>
@@ -206,15 +219,18 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew }: {
     </Group>
   </Stack>;
 
-  const { active, expiresAt, usedTrafficGb, trafficLimitGb, connectionUrl } = subscription.data;
-  const link = connectionUrl?.startsWith('happ://crypt4/') ? connectionUrl : null;
+  const { active, expiresAt, usedTrafficGb, trafficLimitGb, connectionUrl: link } = subscription.data;
 
   return <Stack gap="lg">
     <div className="subscription-stats">
       <div>
         <Text size="sm" c="dimmed">Срок действия</Text>
-        <Text fw={600}>{date.format(new Date(expiresAt))}</Text>
-        <Badge color={active ? 'teal' : 'gray'} variant="light" mt="xs">{active ? 'Действует' : 'Истекла'}</Badge>
+        {awaitingFirstActivation
+          ? <Badge color="gray" variant="light" mt="xs">Доступ ещё не активирован</Badge>
+          : <>
+              <Text fw={600}>{date.format(new Date(expiresAt))}</Text>
+              <Badge color={active ? 'teal' : 'gray'} variant="light" mt="xs">{active ? 'Действует' : 'Истёк'}</Badge>
+            </>}
       </div>
       <div>
         <Text size="sm" c="dimmed">Трафик</Text>
@@ -225,18 +241,17 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew }: {
       </div>
     </div>
     <Group>{renewButton}<TrafficPurchaseAction id={id} accountId={accountId} balance={balance} /></Group>
-    {link ? (
+    {!awaitingFirstActivation && (link ? (
       <div className="connection-panel">
         <Stack gap="sm">
           <Title order={3} size="h4">Подключение</Title>
-          <Text size="sm" c="dimmed">Установите Happ и откройте подписку. Ссылку также можно скопировать и импортировать в Happ из буфера обмена.</Text>
-          <Group gap="sm">
-            <Button component="a" href={link} leftSection={<ExternalLink size={17} />}>Открыть в Happ</Button>
+          <Text size="sm" c="dimmed">Скопируйте ссылку. В VPN-клиенте с поддержкой подписок выберите добавление по URL или из буфера обмена.</Text>
+          <Group>
             <Button variant="light" leftSection={<Copy size={16} />} onClick={() => void copy(link, 'Ссылка скопирована')}>Скопировать ссылку</Button>
           </Group>
         </Stack>
       </div>
-    ) : <Alert color="yellow">Ссылка для подключения пока недоступна.</Alert>}
+    ) : <Alert color="yellow">Ссылка для подключения пока недоступна.</Alert>)}
   </Stack>;
 }
 

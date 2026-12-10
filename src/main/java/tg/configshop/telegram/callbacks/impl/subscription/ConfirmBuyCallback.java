@@ -38,63 +38,44 @@ public class ConfirmBuyCallback implements Callback {
 
         String[] parts = data.split(PAYLOAD_SEPARATOR);
 
-        if (parts.length < 3) {
+        if (parts.length < 2) {
             return;
         }
 
         int days;
-        int devices;
-
         try {
             days = Integer.parseInt(parts[1]);
-            devices = Integer.parseInt(parts[2]);
         } catch (NumberFormatException e) {
             return;
         }
 
-
         long userId = callbackQuery.getFrom().getId();
-        var preview = subscriptionService.previewPurchase(users.accountId(userId), days, devices);
-        long finalPrice = preview.totalPrice();
+        var price = subscriptionService.getBaseSubscriptionPrices(users.accountId(userId)).get(days);
+        if (price == null) return;
 
-        String periodText = formatPeriod(days);
-
-        String summaryText = MessageText.CONFIRM_BUY_SUMMARY.getMessageText().formatted(
-                periodText,
-                devices,
-                preview.basePrice(),
-                preview.extraDevices(),
-                preview.extraPrice(),
-                finalPrice
-        );
-
-        Long chatId = callbackQuery.getMessage().getChatId();
-        Integer messageId = callbackQuery.getMessage().getMessageId();
-
-        String backCallbackData = getBackCallbackNameByDays(days) + PAYLOAD_SEPARATOR + devices;
-
+        String summaryText = MessageText.CONFIRM_BUY_SUMMARY.getMessageText().formatted(days, price);
         var renewal = new PurchaseButton.QuotedRenewal(UUID.randomUUID(), users.subscriptionId(userId),
-                days, devices, finalPrice);
+                days, 0, price);
         String payCallbackData = CallbackName.PURCHASE.getCallbackName() + PAYLOAD_SEPARATOR + renewal.encode();
 
         InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
                 .keyboardRow(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
-                                .text(ButtonText.CONFIRM_PAYMENT.getText().formatted(finalPrice))
+                                .text(ButtonText.CONFIRM_PAYMENT.getText().formatted(price))
                                 .callbackData(payCallbackData)
                                 .build()
                 ))
                 .keyboardRow(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
                                 .text(ButtonText.BACK.getText())
-                                .callbackData(backCallbackData)
+                                .callbackData(CallbackName.BUY_SUB_MENU.getCallbackName())
                                 .build()
                 ))
                 .build();
 
         EditMessageText editMessage = EditMessageText.builder()
-                .chatId(chatId)
-                .messageId(messageId)
+                .chatId(callbackQuery.getMessage().getChatId())
+                .messageId(callbackQuery.getMessage().getMessageId())
                 .text(summaryText)
                 .parseMode("HTML")
                 .replyMarkup(keyboard)
@@ -106,23 +87,4 @@ public class ConfirmBuyCallback implements Callback {
         }
     }
 
-    private String getBackCallbackNameByDays(int days) {
-        return switch (days) {
-            case 30 -> CallbackName.BUY_PERIOD_30.getCallbackName();
-            case 90 -> CallbackName.BUY_PERIOD_90.getCallbackName();
-            case 180 -> CallbackName.BUY_PERIOD_180.getCallbackName();
-            case 360 -> CallbackName.BUY_PERIOD_360.getCallbackName();
-            default -> CallbackName.BUY_SUB_MENU.getCallbackName();
-        };
-    }
-
-    private String formatPeriod(int days) {
-        return switch (days) {
-            case 30 -> "1 месяц";
-            case 90 -> "3 месяца";
-            case 180 -> "6 месяцев";
-            case 360 -> "1 год";
-            default -> days + " дней";
-        };
-    }
 }

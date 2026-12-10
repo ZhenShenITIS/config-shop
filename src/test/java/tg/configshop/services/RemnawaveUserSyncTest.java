@@ -16,7 +16,7 @@ class RemnawaveUserSyncTest {
         var access = mock(SubscriptionAccessService.class); var client = mock(RemnawaveClient.class);
         when(access.requireOwned(account.getId(), sub.getId())).thenReturn(sub);
         when(client.getUser(sub.remnawaveRef())).thenReturn(RemnawaveUserResponse.builder().id(remoteId).hwidDeviceLimit(3).expireAt(Instant.now().plusSeconds(86400)).build());
-        var service = new ExternalSubscriptionService(client, access);
+        var service = new ExternalSubscriptionService(client, access, mock(SubscriptionChangeService.class));
         if (mismatch) assertThrows(IllegalStateException.class, () -> service.getExternalUser(account.getId(), sub.getId()));
         else service.getExternalUser(account.getId(), sub.getId());
         assertEquals("old-uuid", sub.getRemnawaveUuid()); assertEquals(123L, sub.getRemnawaveId());

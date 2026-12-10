@@ -77,26 +77,6 @@ class RemnawaveClientTest {
 
     @ParameterizedTest
     @ValueSource(ints = {2, 3})
-    void hwidRoutesAndBodiesUseUserIdOnlyInV3(int version) {
-        setup(version);
-        String identifier = version == 2 ? USER.uuid() : USER.id().toString();
-        String identity = version == 2 ? "\"userUuid\":\"old-user-uuid\"" : "\"userId\":9876543210";
-        expect(HttpMethod.GET, "/api/hwid/devices/" + identifier)
-                .andRespond(withSuccess("{\"response\":{\"total\":1,\"devices\":[{\"hwid\":\"device-hwid\"," + identity
-                        + ",\"requestIp\":\"127.0.0.1\",\"createdAt\":\"2026-10-01T00:00:00Z\"}]}}", MediaType.APPLICATION_JSON));
-        expectJson(HttpMethod.POST, "/api/hwid/devices/delete", "{" + identity + ",\"hwid\":\"device-hwid\"}")
-                .andRespond(withSuccess("{\"response\":{\"total\":0,\"devices\":[]}}", MediaType.APPLICATION_JSON));
-
-        var device = client.getUserDevices(USER).getFirst();
-        assertEquals(version == 2 ? USER.uuid() : null, device.userUuid());
-        assertEquals(version == 3 ? USER.id() : null, device.userId());
-        assertEquals(EXPIRES, device.createdAt());
-        client.deleteDevice(USER, "device-hwid");
-        server.verify();
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {2, 3})
     void creationAndLookupByUsernameKeepTheirContract(int version) {
         setup(version);
         ReflectionTestUtils.setField(client, "freeTrafficGb", 10L);
@@ -109,7 +89,7 @@ class RemnawaveClientTest {
             assertEquals(736L, body.get("telegramId").longValue());
             assertTrue(body.get("telegramId").isIntegralNumber());
             assertEquals(10L * 1024 * 1024 * 1024, body.get("trafficLimitBytes").longValue());
-            assertEquals(2, body.get("hwidDeviceLimit").intValue());
+            assertEquals(0, body.get("hwidDeviceLimit").intValue());
             assertEquals(json.readTree("[\"keep-uuid\"]"), body.get("activeInternalSquads"));
             assertTrue(Instant.parse(body.get("expireAt").asText()).isAfter(Instant.now()));
         }).andRespond(withSuccess(response(version), MediaType.APPLICATION_JSON));
@@ -117,6 +97,23 @@ class RemnawaveClientTest {
                 .andRespond(withSuccess(response(version), MediaType.APPLICATION_JSON));
         assertEquals(USER.id(), client.createBasicUser("736", 736L).id());
         assertEquals(USER.id(), client.getUserByUsername("736").id());
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 3})
+    void firstPurchaseCreatesExpiredUserWithHwidDisabled(int version) {
+        setup(version);
+        expect(HttpMethod.GET, "/api/internal-squads")
+                .andRespond(withSuccess("{\"response\":{\"total\":0,\"internalSquads\":[]}}", MediaType.APPLICATION_JSON));
+        expect(HttpMethod.POST, "/api/users").andExpect(request -> {
+            var body = json.readTree(((MockClientHttpRequest) request).getBodyAsString());
+            assertEquals("a_account", body.get("username").asText());
+            assertEquals(Instant.EPOCH, Instant.parse(body.get("expireAt").asText()));
+            assertEquals(0, body.get("hwidDeviceLimit").intValue());
+        }).andRespond(withSuccess(response(version), MediaType.APPLICATION_JSON));
+
+        assertEquals(USER.id(), client.createExpiredUser("a_account").id());
         server.verify();
     }
 
@@ -139,7 +136,6 @@ class RemnawaveClientTest {
         RemnawaveUserRef missingId = new RemnawaveUserRef(USER.uuid(), null);
         assertThrows(IllegalArgumentException.class, () -> client.getUser(missingId));
         assertThrows(IllegalArgumentException.class, () -> client.updateDeviceCount(missingId, 3));
-        assertThrows(IllegalArgumentException.class, () -> client.deleteDevice(missingId, "hwid"));
         server.verify();
         setup(2);
         assertThrows(IllegalArgumentException.class, () -> client.getUser(new RemnawaveUserRef(null, USER.id())));

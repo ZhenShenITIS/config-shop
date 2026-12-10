@@ -366,22 +366,23 @@ paths:
         default: { $ref: '#/components/responses/Error' }
   /api/me/subscriptions/{id}/renewal-options:
     parameters:
-      - $ref: '#/components/parameters/SubscriptionId'
+      - $ref: '#/components/parameters/AccessPurchaseTarget'
     get:
       operationId: getRenewalOptions
       security: [{ bearerAuth: [] }]
       responses:
         '200':
-          description: Current subscription terms and available renewal periods
+          description: Available access periods and prices for an existing connection or first purchase.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RenewalOptions' }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /api/me/subscriptions/{id}/renewals:
     parameters:
-      - $ref: '#/components/parameters/SubscriptionId'
+      - $ref: '#/components/parameters/AccessPurchaseTarget'
     post:
       operationId: confirmRenewal
       security: [{ bearerAuth: [] }]
@@ -398,7 +399,7 @@ paths:
         default: { $ref: '#/components/responses/Error' }
   /api/me/subscriptions/{id}/renewals/{operationId}:
     parameters:
-      - $ref: '#/components/parameters/SubscriptionId'
+      - $ref: '#/components/parameters/AccessPurchaseTarget'
       - name: operationId
         in: path
         required: true
@@ -546,6 +547,12 @@ components:
       name: page
       in: query
       schema: { type: integer, minimum: 0, maximum: 107374182, default: 0 }
+    AccessPurchaseTarget:
+      name: id
+      in: path
+      required: true
+      description: Connection UUID, or the literal initial for an account's first purchase.
+      schema: { type: string }
     SubscriptionId:
       name: id
       in: path
@@ -711,13 +718,12 @@ components:
         enabled: { type: boolean }
     RenewalOptions:
       type: object
-      required: [currentExpiresAt, deviceLimit, estimated, options]
+      required: [currentExpiresAt, estimated, options]
       properties:
-        currentExpiresAt: { type: string, format: date-time }
-        deviceLimit: { type: integer }
+        currentExpiresAt: { type: string, format: date-time, nullable: true }
         estimated:
           type: boolean
-          description: For an expired subscription, the actual start is the time of debit.
+          description: For a first purchase or expired connection, the actual start is determined during confirmation.
         options:
           type: array
           items:
@@ -729,7 +735,7 @@ components:
               expiresAt: { type: string, format: date-time }
     RenewalRequest:
       type: object
-      required: [id, days, price, currentExpiresAt, deviceLimit]
+      required: [id, days, price, currentExpiresAt]
       properties:
         id:
           type: string
@@ -737,13 +743,17 @@ components:
           description: Client-generated idempotency key reused with the same request.
         days: { type: integer, enum: [30, 90, 180, 360] }
         price: { type: integer, format: int64, minimum: 0 }
-        currentExpiresAt: { type: string, format: date-time }
-        deviceLimit: { type: integer, minimum: 1 }
+        currentExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: The quoted expiry, or null for a first purchase.
     RenewalOperation:
       type: object
-      required: [id, price, status, charged]
+      required: [id, subscriptionId, price, status, charged]
       properties:
         id: { type: string, format: uuid }
+        subscriptionId: { type: string, format: uuid }
         price: { type: integer, format: int64, minimum: 0 }
         status:
           type: string

@@ -5,10 +5,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import tg.configshop.external_api.remnawave.config.RemnawaveApiVersion;
-import tg.configshop.external_api.remnawave.dto.device.AddDeviceRequest;
-import tg.configshop.external_api.remnawave.dto.device.DeleteDeviceRequest;
-import tg.configshop.external_api.remnawave.dto.device.Device;
-import tg.configshop.external_api.remnawave.dto.device.DeviceRootResponse;
 import tg.configshop.external_api.remnawave.dto.squads.InternalSquad;
 import tg.configshop.external_api.remnawave.dto.squads.InternalSquadsRootResponse;
 import tg.configshop.external_api.remnawave.dto.user.RemnawaveTrafficLimitAndInternalSquadsUpdateRequest;
@@ -29,17 +25,25 @@ public class RemnawaveClientImpl implements RemnawaveClient {
     private final RemnawaveApiVersion apiVersion;
 
     private final long TRIAL_PERIOD_IN_SECONDS = 432000;
-    private final int TRIAL_HWID_DEVICE_LIMIT = 2;
 
     @Value("${FREE_TRAFFIC_GB}")
     private long freeTrafficGb;
 
     @Override
-    // TODO bring this logic to the service
     public RemnawaveUserResponse createBasicUser(String username, Long telegramId) {
+        return createUser(username, telegramId, Instant.now().plusSeconds(TRIAL_PERIOD_IN_SECONDS));
+    }
+
+    @Override
+    public RemnawaveUserResponse createExpiredUser(String username) {
+        return createUser(username, null, Instant.EPOCH);
+    }
+
+    private RemnawaveUserResponse createUser(String username, Long telegramId, Instant expiresAt) {
         return remnawaveRestClient.post()
                 .uri("/api/users")
-                .body(new RemnawaveUserRequest(username, Instant.now().plusSeconds(TRIAL_PERIOD_IN_SECONDS), telegramId, freeTrafficGb * 1024L * 1024 * 1024, TRIAL_HWID_DEVICE_LIMIT, getInternalSquads()))
+                .body(new RemnawaveUserRequest(username, expiresAt, telegramId, freeTrafficGb * 1024L * 1024 * 1024,
+                        0, getInternalSquads()))
                 .retrieve()
                 .body(RemnawaveUserRootResponse.class).response();
     }
@@ -107,32 +111,11 @@ public class RemnawaveClientImpl implements RemnawaveClient {
     }
 
     @Override
-    public List<Device> getUserDevices(RemnawaveUserRef user) {
-        return remnawaveRestClient.get()
-                .uri("/api/hwid/devices/{identifier}", apiVersion.identifier(user))
-                .retrieve()
-                .body(DeviceRootResponse.class)
-                .response()
-                .devices();
-    }
-
-    @Override
-    public void deleteDevice(RemnawaveUserRef user, String hwid) {
-        RemnawaveUserRef selected = apiVersion.select(user);
-        remnawaveRestClient.post()
-                .uri("/api/hwid/devices/delete")
-                .body(new DeleteDeviceRequest(selected.uuid(), selected.id(), hwid))
-                .retrieve()
-                .toBodilessEntity();
-
-    }
-
-    @Override
     public void updateDeviceCount(RemnawaveUserRef user, int countDevices) {
         RemnawaveUserRef selected = apiVersion.select(user);
         remnawaveRestClient.patch()
                 .uri("/api/users")
-                .body(new AddDeviceRequest(countDevices, selected.uuid(), selected.id()))
+                .body(new RemnaveUserUpdateRequest(selected.uuid(), selected.id(), null, countDevices))
                 .retrieve()
                 .toBodilessEntity();
     }

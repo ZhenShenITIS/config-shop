@@ -1,7 +1,6 @@
 package tg.configshop.telegram.callbacks.impl.subscription;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
@@ -13,29 +12,16 @@ import tg.configshop.constants.ButtonText;
 import tg.configshop.constants.CallbackName;
 import tg.configshop.constants.MessageText;
 import tg.configshop.dto.RemnawaveUser;
-import tg.configshop.dto.DeviceView;
-import tg.configshop.model.BotUser;
-import tg.configshop.services.DeviceService;
 import tg.configshop.services.ExternalSubscriptionService;
 import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.callbacks.Callback;
-
-import java.util.List;
-import java.util.stream.Collectors;
 
 @Component
 @RequiredArgsConstructor
 public class SubscriptionCallback implements Callback {
     private final CallbackName callbackName = CallbackName.SUBSCRIPTION;
     private final TelegramUserService userService;
-    private final DeviceService deviceService;
     private final ExternalSubscriptionService externalSubscriptionService;
-
-    @Value("${CONFIG_PANEL_SUB_URL}")
-    private String subUrl;
-
-    @Value("${INSTRUCTION_URL}")
-    private String instructionUrl;
 
     @Override
     public CallbackName getCallback() {
@@ -44,26 +30,12 @@ public class SubscriptionCallback implements Callback {
 
     @Override
     public void processCallback(CallbackQuery callbackQuery, TelegramClient telegramClient) {
-        boolean json = !(callbackName.getCallbackName() + ":non-json").equals(callbackQuery.getData());
         Long userId = callbackQuery.getFrom().getId();
-        BotUser botUser = userService.getUser(userId);
-
-        List<DeviceView> devices = deviceService.getDevices(userService.accountId(userId), userService.subscriptionId(userId));
-        RemnawaveUser remoteUser = externalSubscriptionService.getExternalUserWithCryptLinkAndSync(userService.accountId(userId), userService.subscriptionId(userId), json);
-        int maxDevices = remoteUser.hwidDeviceLimit();
+        RemnawaveUser remoteUser = externalSubscriptionService.getExternalUserWithConnection(
+                userService.accountId(userId), userService.subscriptionId(userId));
 
         double usedTrafficGb = remoteUser.userTraffic().usedTraffic();
         double limitTrafficGb = remoteUser.trafficLimitGigaBytes();
-
-
-        String devicesText;
-        if (devices.isEmpty()) {
-            devicesText = MessageText.EMPTY_DEVICES.getMessageText();
-        } else {
-            devicesText = devices.stream()
-                    .map(device -> String.format("• %s — %s", device.platform(), device.deviceModel()))
-                    .collect(Collectors.joining("\n"));
-        }
 
         String statusEmoji = remoteUser.isActive() ? "🟢" : "🔴";
         String dateEnd = tg.configshop.util.DateUtil.getDateEndSubscription(remoteUser.expireAt());
@@ -71,37 +43,19 @@ public class SubscriptionCallback implements Callback {
         String temp = MessageText.SUBSCRIPTION.getMessageText();
         String text = temp.formatted(
                 callbackQuery.getFrom().getFirstName(),
-                botUser.getId(),
-                userService.getBalance(botUser.getId()),
+                userId,
+                userService.getBalance(userId),
                 statusEmoji, dateEnd, daysLeft,
                 usedTrafficGb, limitTrafficGb,
-                devices.size(), maxDevices,
-                devicesText,
-                remoteUser.subscriptionUrl()
-        ).replace("/ 0.00", "/ ∞");
+                connectionInstructions(remoteUser.subscriptionUrl())
+        ).replace("/ 0.00", "/ ∞").replace("/ 0,00", "/ ∞");
 
 
         InlineKeyboardMarkup markup = InlineKeyboardMarkup.builder()
                 .keyboardRow(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
-                                .text(ButtonText.INSTRUCTION.getText())
-                                .url(instructionUrl)
-                                .build()
-                ))
-                .keyboardRow(new InlineKeyboardRow(
-                        InlineKeyboardButton.builder()
                                 .text(ButtonText.BUY_SUB.getText())
                                 .callbackData(CallbackName.BUY_MENU.getCallbackName())
-                                .build(),
-                        InlineKeyboardButton.builder()
-                                .text(ButtonText.DEVICES.getText())
-                                .callbackData(CallbackName.DEVICES.getCallbackName())
-                                .build()
-                ))
-                .keyboardRow(new InlineKeyboardRow(
-                        InlineKeyboardButton.builder()
-                                .text((json ? ButtonText.GET_NON_JSON_KEY : ButtonText.GET_JSON_KEY).getText())
-                                .callbackData(callbackName.getCallbackName() + (json ? ":non-json" : ":json"))
                                 .build()
                 ))
                 .keyboardRow(new InlineKeyboardRow(
@@ -126,5 +80,15 @@ public class SubscriptionCallback implements Callback {
         } catch (Exception e) {
             e.printStackTrace();
         }
+    }
+
+    private String connectionInstructions(String url) {
+        if (url == null) return "Ссылка для подключения пока недоступна.";
+        var escapedUrl = url.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        return """
+                🔗 <b>Ссылка для подключения</b>
+                <code>%s</code>
+                Скопируйте ссылку. В VPN-клиенте с поддержкой подписок выберите добавление по URL или из буфера обмена.
+                """.formatted(escapedUrl);
     }
 }

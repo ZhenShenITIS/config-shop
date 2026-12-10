@@ -18,11 +18,12 @@ public interface SubscriptionChangeRepository extends JpaRepository<Subscription
 
     @Modifying
     @Query(value = """
-            INSERT INTO subscription_changes (id, subscription_id, days, devices, price, expected_expiry, status, next_attempt_at)
-            VALUES (:id, :subscriptionId, :days, :devices, :price, :expectedExpiry, 'PREPARING', :now)
+            INSERT INTO subscription_changes (id, subscription_id, days, devices, price, expected_expiry, initial_purchase, status, next_attempt_at)
+            VALUES (:id, :subscriptionId, :days, :devices, :price, :expectedExpiry, :initialPurchase, 'PREPARING', :now)
             ON CONFLICT (id) DO NOTHING
             """, nativeQuery = true)
-    void reserveRenewal(UUID id, UUID subscriptionId, int days, int devices, long price, Instant expectedExpiry, Instant now);
+    void reserveRenewal(UUID id, UUID subscriptionId, int days, int devices, long price, Instant expectedExpiry,
+                        boolean initialPurchase, Instant now);
 
     @Query("""
             SELECT change FROM SubscriptionChange change, RemnawaveSubscription subscription
@@ -31,6 +32,13 @@ public interface SubscriptionChangeRepository extends JpaRepository<Subscription
               AND subscription.account.id = :accountId
             """)
     Optional<SubscriptionChange> findOwnedRenewal(UUID id, UUID subscriptionId, UUID accountId);
+
+    @Query("""
+            SELECT change FROM SubscriptionChange change, RemnawaveSubscription subscription
+            WHERE change.id = :id AND change.initialPurchase = true
+              AND subscription.id = change.subscriptionId AND subscription.account.id = :accountId
+            """)
+    Optional<SubscriptionChange> findOwnedInitialPurchase(UUID id, UUID accountId);
 
     @Query("""
             SELECT change FROM SubscriptionChange change, RemnawaveSubscription subscription

@@ -13,6 +13,7 @@ import org.mockito.ArgumentCaptor;
 import tg.configshop.services.SubscriptionService;
 import tg.configshop.telegram.TelegramUserService;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
@@ -39,20 +40,20 @@ class LegacyPurchaseButtonTest {
         when(users.accountId(10L)).thenReturn(accountId);
         when(subscriptions.getBaseSubscriptionPrices(accountId)).thenReturn(Map.of(30, 75L, 90, 225L, 180, 450L, 360, 900L));
         new PurchaseCallback(users, subscriptions).processCallback(callback("123"), telegram);
-        verify(subscriptions, never()).renewSubscription(any(), any(), any(), anyInt(), anyInt());
+        verify(subscriptions, never()).renewSubscription(any(), any(), any(), anyInt(), anyInt(), anyLong());
         verify(telegram).execute(any(EditMessageText.class));
         verify(subscriptions).getBaseSubscriptionPrices(accountId);
     }
     @Test void oldConfirmationReusesKeyOnRepeatedTap() {
         when(users.accountId(10L)).thenReturn(accountId);
         when(users.subscriptionId(10L)).thenReturn(subscriptionId);
-        when(subscriptions.renewSubscription(any(), eq(accountId), eq(subscriptionId), eq(30), eq(2)))
-                .thenReturn(new SubscriptionChangeResult(UUID.randomUUID(), 100, SubscriptionChangeStatus.COMPLETED));
+        when(subscriptions.resumeLegacyRenewal(any(), eq(accountId), eq(subscriptionId), eq(30), eq(2)))
+                .thenReturn(Optional.of(new SubscriptionChangeResult(UUID.randomUUID(), 100, SubscriptionChangeStatus.COMPLETED)));
         var handler = new PurchaseCallback(users, subscriptions);
         handler.processCallback(callback("30:2"), telegram);
         handler.processCallback(callback("30:2"), telegram);
         var keys = ArgumentCaptor.forClass(UUID.class);
-        verify(subscriptions, times(2)).renewSubscription(keys.capture(), eq(accountId), eq(subscriptionId), eq(30), eq(2));
+        verify(subscriptions, times(2)).resumeLegacyRenewal(keys.capture(), eq(accountId), eq(subscriptionId), eq(30), eq(2));
         assertEquals(keys.getAllValues().getFirst(), keys.getAllValues().getLast());
     }
 
@@ -60,11 +61,11 @@ class LegacyPurchaseButtonTest {
         when(users.accountId(10L)).thenReturn(accountId);
         var id = new UUID(0, 1);
         var oldSubscriptionId = new UUID(0, 2);
-        when(subscriptions.renewSubscription(id, accountId, oldSubscriptionId, 30, 2))
-                .thenReturn(new SubscriptionChangeResult(id, 100, SubscriptionChangeStatus.COMPLETED));
+        when(subscriptions.resumeLegacyRenewal(id, accountId, oldSubscriptionId, 30, 2))
+                .thenReturn(Optional.of(new SubscriptionChangeResult(id, 100, SubscriptionChangeStatus.COMPLETED)));
         var encoded = "30:2:AAAAAAAAAAAAAAAAAAAAAQ:AAAAAAAAAAAAAAAAAAAAAg";
         new PurchaseCallback(users, subscriptions).processCallback(callback(encoded), telegram);
-        verify(subscriptions).renewSubscription(id, accountId, oldSubscriptionId, 30, 2);
+        verify(subscriptions).resumeLegacyRenewal(id, accountId, oldSubscriptionId, 30, 2);
         verify(users, never()).subscriptionId(anyLong());
     }
 

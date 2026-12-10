@@ -2,6 +2,7 @@ package tg.configshop.services;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.client.HttpClientErrorException;
 import org.telegram.telegrambots.meta.api.objects.User;
 import tg.configshop.external_api.remnawave.RemnawaveClient;
@@ -59,7 +60,8 @@ class RemnawaveRegistrationTest {
         when(accounts.findByIdWithLock(account.getId())).thenReturn(Optional.of(account));
         when(subscriptions.saveAndFlush(any())).thenAnswer(i -> { var s=(RemnawaveSubscription)i.getArgument(0); s.setId(subscriptionId); return s; });
         when(repository.save(any())).thenAnswer(i -> i.getArgument(0));
-        var common=new RegistrationServiceImpl(accounts,subscriptions,client,new RemnawaveApiVersion(version),scheduler);
+        var common=new RegistrationServiceImpl(accounts,subscriptions,client,new RemnawaveApiVersion(version),scheduler,
+                mock(PlatformTransactionManager.class));
         return new TelegramRegistrationService(repository,new AccountService(accounts,mock(BalanceService.class)),common,referrals,client);
     }
     private User telegramUser() { return new User(736L,"Name",false); }

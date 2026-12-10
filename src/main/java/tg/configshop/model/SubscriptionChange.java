@@ -29,6 +29,7 @@ public class SubscriptionChange {
     private SubscriptionChangeStatus status;
     private UUID purchaseId;
     private UUID promoCodeId;
+    private boolean initialPurchase;
     private Instant expectedExpiry;
     private Instant previousExpiry;
     private Integer previousDevices;

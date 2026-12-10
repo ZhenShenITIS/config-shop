@@ -13,6 +13,8 @@ import { ErrorAlert } from './auth';
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 });
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeStyle: 'short' });
 
+export const initialAccessId = 'initial';
+
 export type RenewalDraft = {
   days?: RenewalRequest['days'];
   attempt?: RenewalRequest;
@@ -46,6 +48,7 @@ type RenewalDialogProps = {
 
 export function RenewalDialog({ id, title, balance, draft, opened, onChange, onClose, onTopUp }: RenewalDialogProps) {
   const client = useQueryClient();
+  const initial = id === initialAccessId;
   const [saveError, setSaveError] = useState<unknown>();
   const sending = useRef(false);
   const replayed = useRef<string | undefined>(undefined);
@@ -73,6 +76,7 @@ export function RenewalDialog({ id, title, balance, draft, opened, onChange, onC
       client.setQueryData(getGetRenewalStatusQueryKey(id, request.id), result);
     } catch (error) {
       if (error instanceof ApiError && [400, 404, 409].includes(error.status)) {
+        if (initial && error.status === 409) void client.invalidateQueries({ queryKey: getGetDashboardQueryKey() });
         try {
           onChange({ days: request.days });
         } catch (storageError) {
@@ -82,7 +86,7 @@ export function RenewalDialog({ id, title, balance, draft, opened, onChange, onC
     } finally {
       sending.current = false;
     }
-  }, [client, id, mutateAsync, onChange]);
+  }, [client, id, initial, mutateAsync, onChange]);
 
   useEffect(() => {
     if (!attempt || submitting || sending.current || replayed.current === attempt.id) return;
@@ -94,14 +98,17 @@ export function RenewalDialog({ id, title, balance, draft, opened, onChange, onC
 
   const charged = operation?.charged;
   const expiresAt = operation?.expiresAt;
+  const subscriptionId = operation?.subscriptionId;
   useEffect(() => {
-    if (charged || operation?.status === 'INSUFFICIENT_BALANCE') {
+    if (charged || operation?.status === 'INSUFFICIENT_BALANCE' || (initial && operation)) {
       void client.invalidateQueries({ queryKey: getGetDashboardQueryKey() });
     }
-  }, [charged, client, operation?.id, operation?.status]);
+  }, [charged, client, initial, operation?.id, operation?.status]);
   useEffect(() => {
-    if (expiresAt) void client.invalidateQueries({ queryKey: getGetSubscriptionQueryKey(id) });
-  }, [client, expiresAt, id]);
+    if (expiresAt && subscriptionId) {
+      void client.invalidateQueries({ queryKey: getGetSubscriptionQueryKey(subscriptionId) });
+    }
+  }, [client, expiresAt, subscriptionId]);
 
   function change(next: RenewalDraft, action?: () => void) {
     setSaveError(undefined);
@@ -116,18 +123,22 @@ export function RenewalDialog({ id, title, balance, draft, opened, onChange, onC
   function confirm(current: RenewalOptions, days: RenewalRequest['days'], price: number) {
     if (sending.current) return;
     const request: RenewalRequest = {
-      id: crypto.randomUUID(), days, price, deviceLimit: current.deviceLimit, currentExpiresAt: current.currentExpiresAt,
+      id: crypto.randomUUID(), days, price, currentExpiresAt: current.currentExpiresAt,
     };
     change({ days, attempt: request }, () => void submit(request));
   }
 
   function refreshTerms() {
     reset();
-    change({ days: draft.days }, () => void options.refetch());
+    change({ days: draft.days }, () => {
+      if (initial && operation) onClose();
+      else void options.refetch();
+    });
   }
 
   function close() {
-    if (operation?.status === 'COMPLETED') change({});
+    if (operation?.status === 'COMPLETED' || (initial &&
+        (operation?.status === 'TERMS_CHANGED' || operation?.status === 'INSUFFICIENT_BALANCE'))) change({});
     onClose();
   }
 
@@ -136,10 +147,10 @@ export function RenewalDialog({ id, title, balance, draft, opened, onChange, onC
       <ErrorAlert error={saveError} />
       {attempt ? (
         operation
-          ? <OperationStatus operation={operation} balance={balance} refreshTerms={refreshTerms}
+          ? <OperationStatus operation={operation} balance={balance} initial={initial} refreshTerms={refreshTerms}
               topUp={amount => onTopUp(attempt.days, amount)} />
           : submitting || status.isPending
-            ? <Loader size="sm" aria-label="Проверяем продление" />
+            ? <Loader size="sm" aria-label="Проверяем статус операции" />
             : <Stack align="flex-start">
                 <ErrorAlert error={submitError ?? status.error} />
                 <Button variant="light" onClick={() => void submit(attempt)}>Повторить подтверждение</Button>
@@ -148,7 +159,7 @@ export function RenewalDialog({ id, title, balance, draft, opened, onChange, onC
         <>
           <ErrorAlert error={submitError} />
           {options.isFetching
-            ? <Loader size="sm" aria-label="Загружаем условия продления" />
+            ? <Loader size="sm" aria-label="Загружаем тарифы" />
             : options.data && !options.isError
               ? <RenewalForm options={options.data} days={draft.days} balance={balance}
                   onDays={days => change({ ...draft, days })} confirm={confirm} topUp={onTopUp} />
@@ -171,10 +182,7 @@ function RenewalForm({ options, days, balance, onDays, confirm, topUp }: {
   topUp: (days: RenewalRequest['days'], amount: number) => void;
 }) {
   const selected = options.options.find(option => option.days === days) ?? options.options[0];
-  if (!selected) return <Stack>
-    {options.deviceLimit > 0 && <Text size="sm">Лимит устройств — {options.deviceLimit}</Text>}
-    <Alert color="yellow">Для текущего лимита устройств продление недоступно.</Alert>
-  </Stack>;
+  if (!selected) return <Alert color="yellow">Тарифы временно недоступны.</Alert>;
 
   const shortfall = selected.price - balance;
   return <Stack>
@@ -187,7 +195,6 @@ function RenewalForm({ options, days, balance, onDays, confirm, topUp }: {
       </Group>
     </Radio.Group>
     <Stack gap="xs">
-      <Text size="sm">Лимит устройств — {options.deviceLimit}</Text>
       <Text size="sm">{options.estimated ? 'Примерный срок до' : 'Новый срок до'} {date.format(new Date(selected.expiresAt))}</Text>
       <Text size="sm">Баланс — {money.format(balance)}</Text>
       <Text fw={600}>Стоимость — {money.format(selected.price)}</Text>
@@ -197,12 +204,13 @@ function RenewalForm({ options, days, balance, onDays, confirm, topUp }: {
         <Text size="sm">Не хватает {money.format(shortfall)}</Text>
         <Button onClick={() => topUp(selected.days, shortfall)}>Пополнить баланс</Button>
       </>
-    ) : <Button onClick={() => confirm(options, selected.days, selected.price)}>Подтвердить продление</Button>}
+    ) : <Button onClick={() => confirm(options, selected.days, selected.price)}>{options.currentExpiresAt ? 'Подтвердить продление' : 'Купить доступ'}</Button>}
   </Stack>;
 }
 
-function OperationStatus({ operation, balance, refreshTerms, topUp }: {
+function OperationStatus({ operation, balance, initial, refreshTerms, topUp }: {
   operation: RenewalOperation;
+  initial: boolean;
   balance: number;
   refreshTerms: () => void;
   topUp: (amount: number) => void;
@@ -212,13 +220,13 @@ function OperationStatus({ operation, balance, refreshTerms, topUp }: {
   switch (operation.status) {
     case 'TERMS_CHANGED':
       return <>
-        <Alert color="yellow" role="status">Условия продления изменились. Проверьте новый расчёт.</Alert>
+        <Alert color="yellow" role="status">Условия изменились. Проверьте новый расчёт.</Alert>
         <Button onClick={refreshTerms}>Обновить условия</Button>
       </>;
     case 'INSUFFICIENT_BALANCE':
       return <>
         <Alert color="yellow" role="status">{shortfall > 0
-          ? 'Не хватает ' + money.format(shortfall) : 'Проверьте актуальные условия и подтвердите продление ещё раз.'}</Alert>
+          ? 'Не хватает ' + money.format(shortfall) : 'Проверьте актуальные условия и подтвердите покупку ещё раз.'}</Alert>
         {shortfall > 0 ? <Button onClick={() => topUp(shortfall)}>Пополнить баланс</Button>
           : <Button onClick={refreshTerms}>Обновить условия</Button>}
       </>;
@@ -226,19 +234,19 @@ function OperationStatus({ operation, balance, refreshTerms, topUp }: {
       return <Alert color="yellow" role="status" title="Операция требует проверки">
         <Stack gap="xs">
           <Text size="sm">{operation.charged ? 'Средства списаны.' : 'Списания не было.'}</Text>
-          {expiry && <Text size="sm">Подписка действует до {expiry}.</Text>}
+          {expiry && <Text size="sm">Доступ действует до {expiry}.</Text>}
           <Text size="sm" style={{ overflowWrap: 'anywhere' }}>Номер операции {operation.id}</Text>
           <Text component={Link} to="/dashboard?view=support" size="sm" td="underline">Написать в поддержку</Text>
         </Stack>
       </Alert>;
     case 'APPLIED':
     case 'COMPLETED':
-      return <Alert color="teal" role="status" title="Подписка продлена">
+      return <Alert color="teal" role="status" title={initial ? 'Доступ куплен' : 'Доступ продлён'}>
         {expiry && <>Новый срок действия до {expiry}.</>}
       </Alert>;
     default:
-      return <Alert role="status" title="Продление обрабатывается">
-        {operation.charged ? 'Средства списаны. Ожидаем подтверждение нового срока.' : 'Проверяем условия продления.'}
+      return <Alert role="status" title="Операция обрабатывается">
+        {operation.charged ? 'Средства списаны. Ожидаем подтверждение нового срока.' : 'Проверяем условия покупки.'}
       </Alert>;
   }
 }

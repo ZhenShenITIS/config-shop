@@ -30,6 +30,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/me/subscriptions/{id}")
 public class WebRenewalController {
+    private static final String INITIAL = "initial";
     private final SubscriptionChangeService renewals;
     private final String supportUrl;
 
@@ -39,11 +40,14 @@ public class WebRenewalController {
     }
 
     @GetMapping("/renewal-options")
-    public RenewalOptions options(@AuthenticationPrincipal WebPrincipal user, @PathVariable UUID id) {
+    public RenewalOptions options(@AuthenticationPrincipal WebPrincipal user, @PathVariable String id) {
         try {
-            return renewals.renewalOptions(user.accountId(), id);
+            return INITIAL.equals(id) ? renewals.initialOptions(user.accountId())
+                    : renewals.renewalOptions(user.accountId(), subscriptionId(id));
         } catch (SubscriptionAccessException e) {
             throw notFound();
+        } catch (SubscriptionChangeConflictException e) {
+            throw alreadyHasAccess();
         } catch (RestClientException | IllegalStateException | IllegalArgumentException e) {
             throw new WebAuthException(HttpStatus.SERVICE_UNAVAILABLE, "renewal_options_unavailable",
                     "Условия продления недоступны. Попробуйте ещё раз.");
@@ -51,44 +55,63 @@ public class WebRenewalController {
     }
 
     @PostMapping("/renewals")
-    public OperationResponse confirm(@AuthenticationPrincipal WebPrincipal user, @PathVariable UUID id,
+    public OperationResponse confirm(@AuthenticationPrincipal WebPrincipal user, @PathVariable String id,
                                      @Valid @RequestBody ConfirmRequest request) {
         try {
-            var terms = new RenewalTerms(request.days().intValueExact(), request.deviceLimit().intValueExact(),
-                    request.price().longValueExact(), request.currentExpiresAt());
-            return response(renewals.confirmRenewal(request.id(), user.accountId(), id, terms));
+            var terms = new RenewalTerms(request.days().intValueExact(), request.price().longValueExact(),
+                    request.currentExpiresAt());
+            return response(INITIAL.equals(id) ? renewals.confirmInitialPurchase(request.id(), user.accountId(), terms)
+                    : renewals.confirmRenewal(request.id(), user.accountId(), subscriptionId(id), terms));
         } catch (SubscriptionAccessException e) {
             throw notFound();
         } catch (SubscriptionChangeConflictException e) {
+            if (INITIAL.equals(id)) throw alreadyHasAccess();
             throw new WebAuthException(HttpStatus.CONFLICT, "renewal_conflict",
                     "Эта попытка уже связана с другими условиями продления.");
         } catch (SubscriptionChangeInProgressException e) {
             throw new WebAuthException(HttpStatus.CONFLICT, "subscription_change_in_progress",
                     "Для этой подписки уже есть незавершённая операция.");
+        } catch (RestClientException | IllegalStateException e) {
+            throw new WebAuthException(HttpStatus.SERVICE_UNAVAILABLE, "purchase_unavailable",
+                    "Не удалось подключиться к сервису доступа. Попробуйте подтвердить покупку ещё раз.");
         } catch (ArithmeticException | IllegalArgumentException e) {
             throw new WebAuthException(HttpStatus.BAD_REQUEST, "invalid_renewal", "Проверьте условия продления.");
         }
     }
 
     @GetMapping("/renewals/{operationId}")
-    public OperationResponse status(@AuthenticationPrincipal WebPrincipal user, @PathVariable UUID id,
+    public OperationResponse status(@AuthenticationPrincipal WebPrincipal user, @PathVariable String id,
                                     @PathVariable UUID operationId) {
-        return renewals.renewalStatus(operationId, user.accountId(), id).map(this::response)
-                .orElseThrow(WebRenewalController::notFound);
+        var operation = INITIAL.equals(id) ? renewals.initialPurchaseStatus(operationId, user.accountId())
+                : renewals.renewalStatus(operationId, user.accountId(), subscriptionId(id));
+        return operation.map(this::response).orElseThrow(WebRenewalController::notFound);
     }
 
     private OperationResponse response(RenewalOperation operation) {
-        return new OperationResponse(operation.id(), operation.price(), operation.status(), operation.charged(),
+        return new OperationResponse(operation.id(), operation.subscriptionId(), operation.price(), operation.status(), operation.charged(),
                 operation.expiresAt(), operation.status() == SubscriptionChangeStatus.MANUAL_REVIEW ? supportUrl : null);
+    }
+
+    private static UUID subscriptionId(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            throw new WebAuthException(HttpStatus.BAD_REQUEST, "invalid_subscription", "Проверьте идентификатор доступа.");
+        }
+    }
+
+    private static WebAuthException alreadyHasAccess() {
+        return new WebAuthException(HttpStatus.CONFLICT, "initial_purchase_conflict",
+                "Условия первой покупки изменились. Обновите кабинет и проверьте доступ.");
     }
 
     private static WebAuthException notFound() {
         return new WebAuthException(HttpStatus.NOT_FOUND, "renewal_not_found", "Подписка или продление не найдены.");
     }
 
-    public record ConfirmRequest(@NotNull UUID id, @NotNull BigDecimal days, @NotNull BigDecimal deviceLimit,
-                                 @NotNull BigDecimal price, @NotNull Instant currentExpiresAt) {}
+    public record ConfirmRequest(@NotNull UUID id, @NotNull BigDecimal days, @NotNull BigDecimal price,
+                                 Instant currentExpiresAt) {}
 
-    public record OperationResponse(UUID id, long price, SubscriptionChangeStatus status, boolean charged,
+    public record OperationResponse(UUID id, UUID subscriptionId, long price, SubscriptionChangeStatus status, boolean charged,
                                     Instant expiresAt, String supportUrl) {}
 }

@@ -351,9 +351,9 @@ class WebSecurityTest {
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_renewal"));
         verifyNoInteractions(renewals);
 
-        var terms = new RenewalTerms(30, 2, 110, expiry);
+        var terms = new RenewalTerms(30, 110, expiry);
         when(renewals.confirmRenewal(operation, ACCOUNT_ID, subscription, terms))
-                .thenReturn(new RenewalOperation(operation, 110, SubscriptionChangeStatus.TERMS_CHANGED, false, null));
+                .thenReturn(new RenewalOperation(operation, subscription, 110, SubscriptionChangeStatus.TERMS_CHANGED, false, null));
         mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, authorization).contentType(MediaType.APPLICATION_JSON)
                         .content(body.formatted(operation, "30", expiry)))
                 .andExpect(status().isOk())
@@ -363,6 +363,28 @@ class WebSecurityTest {
         mvc.perform(get(path + "/" + operation).header(HttpHeaders.AUTHORIZATION, authorization))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("renewal_not_found"));
         verify(renewals).renewalStatus(operation, ACCOUNT_ID, subscription);
+    }
+
+    @Test
+    void initialPurchaseUsesTheBearerAccountAndAcceptsNoCurrentExpiry() throws Exception {
+        var operation = UUID.randomUUID();
+        var subscription = UUID.randomUUID();
+        var path = "/api/me/subscriptions/initial/renewals";
+        var authorization = "Bearer " + sign(validClaims().build());
+        var body = """
+                {"id":"%s","days":30,"price":179,"currentExpiresAt":null}
+                """.formatted(operation);
+        var purchase = new RenewalOperation(operation, subscription, 179, SubscriptionChangeStatus.APPLYING, true, null);
+        when(renewals.confirmInitialPurchase(operation, ACCOUNT_ID, new RenewalTerms(30, 179, null))).thenReturn(purchase);
+        when(renewals.initialPurchaseStatus(operation, ACCOUNT_ID)).thenReturn(java.util.Optional.of(purchase));
+
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, authorization).contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.subscriptionId").value(subscription.toString()));
+        mvc.perform(get(path + "/" + operation).header(HttpHeaders.AUTHORIZATION, authorization))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPLYING"));
     }
 
     @Test

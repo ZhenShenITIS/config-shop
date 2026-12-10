@@ -82,7 +82,6 @@ import java.util.stream.Stream;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.containsInAnyOrder;
-import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -207,7 +206,7 @@ class WebRegistrationIntegrationTest {
         confirm(token).andExpect(status().isOk())
                 .andExpect(jsonPath("$.emailVerified").value(true))
                 .andExpect(jsonPath("$.trialCreated").value(false))
-                .andExpect(jsonPath("$.message").value(containsString("поддержку")));
+                .andExpect(jsonPath("$.message").value(containsString("купить доступ в личном кабинете")));
         var user = users.findByEmailIgnoreCase("user@example.com").orElseThrow();
         assertNotNull(user.getEmailVerifiedAt());
         assertEquals(1, accounts.count());
@@ -628,7 +627,7 @@ class WebRegistrationIntegrationTest {
                 .andExpect(jsonPath("$.active").value(true))
                 .andExpect(jsonPath("$.trafficLimitGb").value(10.0))
                 .andExpect(jsonPath("$.usedTrafficGb").value(2.0))
-                .andExpect(jsonPath("$.connectionUrl").value(startsWith("happ://crypt4/")));
+                .andExpect(jsonPath("$.connectionUrl").value("https://example.com/sub"));
     }
 
     @Test

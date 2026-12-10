@@ -155,7 +155,9 @@ public class HistoryCallback implements Callback {
             };
         } else if (OperationType.PURCHASE.equals(v.getOperationType())){
             return switch (v.getPurchaseType()) {
-                case SUBSCRIPTION -> MessageText.HISTORY_SUBSCRIPTION.getMessageText().formatted(v.getDurationDays(), v.getDeviceCount());
+                case SUBSCRIPTION -> v.getDeviceCount() == null
+                        ? MessageText.HISTORY_SUBSCRIPTION.getMessageText().formatted(v.getDurationDays())
+                        : MessageText.HISTORY_SUBSCRIPTION_WITH_DEVICES.getMessageText().formatted(v.getDurationDays(), v.getDeviceCount());
                 case DEVICE -> MessageText.HISTORY_DEVICE.getMessageText().formatted(v.getDeviceCount());
                 case TRAFFIC -> MessageText.HISTORY_TRAFFIC.getMessageText().formatted(v.getTrafficGb());
             };

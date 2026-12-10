@@ -41,7 +41,7 @@ public class WebDashboardController {
     @GetMapping("/subscriptions/{id}")
     public SubscriptionDetailsResponse subscription(@AuthenticationPrincipal WebPrincipal user, @PathVariable UUID id) {
         try {
-            var details = externalSubscriptions.getExternalUserWithCryptLinkAndSync(user.accountId(), id, true);
+            var details = externalSubscriptions.getExternalUserWithConnection(user.accountId(), id);
             return new SubscriptionDetailsResponse(id, details.expireAt(), details.isActive(),
                     details.userTraffic().usedTraffic(), details.trafficLimitGigaBytes(), details.subscriptionUrl());
         } catch (SubscriptionAccessException exception) {

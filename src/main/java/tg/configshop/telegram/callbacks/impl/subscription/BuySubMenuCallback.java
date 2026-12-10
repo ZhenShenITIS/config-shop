@@ -34,53 +34,23 @@ public class BuySubMenuCallback implements Callback {
         Integer messageId = callbackQuery.getMessage().getMessageId();
         var prices = subscriptionService.getBaseSubscriptionPrices(users.accountId(callbackQuery.getFrom().getId()));
 
-        InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
-                .keyboardRow(new InlineKeyboardRow(
-                        InlineKeyboardButton.builder()
-                                .text(ButtonText.SUB_PERIOD_1_MONTH.getText().formatted(
-                                        prices.get(30)
-                                ))
-                                .callbackData(CallbackName.BUY_PERIOD_30.getCallbackName())
-                                .build()
-                ))
-                .keyboardRow(new InlineKeyboardRow(
-                        InlineKeyboardButton.builder()
-                                .text(ButtonText.SUB_PERIOD_3_MONTH.getText().formatted(
-                                        prices.get(90)
-                                ))
-                                .callbackData(CallbackName.BUY_PERIOD_90.getCallbackName())
-                                .build()
-                ))
-                .keyboardRow(new InlineKeyboardRow(
-                        InlineKeyboardButton.builder()
-                                .text(ButtonText.SUB_PERIOD_6_MONTH.getText().formatted(
-                                        prices.get(180)
-                                ))
-                                .callbackData(CallbackName.BUY_PERIOD_180.getCallbackName())
-                                .build()
-                ))
-                .keyboardRow(new InlineKeyboardRow(
-                        InlineKeyboardButton.builder()
-                                .text(ButtonText.SUB_PERIOD_12_MONTH.getText().formatted(
-                                        prices.get(360)
-                                ))
-                                .callbackData(CallbackName.BUY_PERIOD_360.getCallbackName())
-                                .build()
-                ))
-                .keyboardRow(new InlineKeyboardRow(
-                        InlineKeyboardButton.builder()
-                                .text(ButtonText.BACK.getText())
-                                .callbackData(CallbackName.BUY_MENU.getCallbackName())
-                                .build()
-                ))
-                .build();
+        var keyboard = InlineKeyboardMarkup.builder();
+        prices.keySet().stream().sorted().forEach(days -> keyboard.keyboardRow(new InlineKeyboardRow(
+                InlineKeyboardButton.builder()
+                        .text("%d дней — %d ₽".formatted(days, prices.get(days)))
+                        .callbackData(CallbackName.CONFIRM_BUY.getCallbackName() + ":" + days)
+                        .build())));
+        keyboard.keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
+                .text(ButtonText.BACK.getText())
+                .callbackData(CallbackName.BUY_MENU.getCallbackName())
+                .build()));
 
         EditMessageText editMessage = EditMessageText.builder()
                 .chatId(chatId)
                 .messageId(messageId)
                 .text(MessageText.BUY_SUBSCRIPTION_MENU_PERIOD.getMessageText())
                 .parseMode("HTML")
-                .replyMarkup(keyboard)
+                .replyMarkup(keyboard.build())
                 .build();
 
         try {

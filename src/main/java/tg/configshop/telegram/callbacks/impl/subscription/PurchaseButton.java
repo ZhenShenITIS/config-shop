@@ -23,6 +23,7 @@ final class PurchaseButton {
             var bytes = ByteBuffer.allocate(QUOTED_RENEWAL_BYTES)
                     .putLong(operationId.getMostSignificantBits()).putLong(operationId.getLeastSignificantBits())
                     .putLong(subscriptionId.getMostSignificantBits()).putLong(subscriptionId.getLeastSignificantBits())
+                    // Preserve the wire format of confirmations already sent by the bot.
                     .putShort((short) days).putInt(devices).putLong(price);
             return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes.array());
         }

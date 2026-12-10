@@ -35,18 +35,6 @@ class RemnawavePurchaseValidationTest {
         verifyNoInteractions(balance, externalTraffic);
     }
     @ParameterizedTest @ValueSource(ints = {2,3})
-    void devicesCheckReferenceBeforeCharging(int version) {
-        var invalid = RemnawaveSubscription.builder().account(Account.builder().id(accountId).build()).id(subscriptionId).build();
-        when(subscriptions.requireOwned(accountId, subscriptionId)).thenReturn(invalid);
-        var client = mock(RemnawaveClient.class);
-        var scheduler = mock(SchedulerService.class);
-        var service = new DevicePurchaseService(mock(SubscriptionService.class), mock(ExternalSubscriptionService.class),
-                changes(client, version, scheduler));
-        assertThrows(IllegalArgumentException.class, () -> service.purchaseDevices(accountId, subscriptionId, 1));
-        verifyNoInteractions(balance, client, scheduler);
-    }
-
-    @ParameterizedTest @ValueSource(ints = {2,3})
     void subscriptionChecksReferenceBeforeCharging(int version) {
         var invalid = RemnawaveSubscription.builder().account(Account.builder().id(accountId).build()).id(subscriptionId).build();
         when(subscriptions.requireOwned(accountId, subscriptionId)).thenReturn(invalid);
@@ -54,13 +42,18 @@ class RemnawavePurchaseValidationTest {
         var scheduler = mock(SchedulerService.class);
         var service = new tg.configshop.services.impl.SubscriptionServiceImpl(changes(client, version, scheduler),
                 mock(SubscriptionPricing.class), mock(AccountService.class));
-        assertThrows(IllegalArgumentException.class, () -> service.buySubscription(accountId, subscriptionId, 30, 1));
+        assertThrows(IllegalArgumentException.class, () -> service.renewSubscription(UUID.randomUUID(), accountId, subscriptionId, 30, 0, 179));
         verifyNoInteractions(balance, scheduler, client);
     }
 
     private SubscriptionChangeService changes(RemnawaveClient client, int version, SchedulerService scheduler) {
-        return new SubscriptionChangeService(mock(PlatformTransactionManager.class), mock(SubscriptionChangeRepository.class),
-                subscriptions, mock(AccountRepository.class), balance, mock(SubscriptionPricing.class),
+        var accounts = mock(AccountRepository.class);
+        when(accounts.findByIdWithLock(accountId)).thenReturn(Optional.of(Account.builder().id(accountId).build()));
+        var transactions = mock(PlatformTransactionManager.class);
+        when(transactions.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
+        return new SubscriptionChangeService(transactions, mock(SubscriptionChangeRepository.class),
+                subscriptions, mock(tg.configshop.repositories.RemnawaveSubscriptionRepository.class),
+                mock(RegistrationService.class), accounts, balance, mock(SubscriptionPricing.class),
                 client, new RemnawaveApiVersion(version), scheduler);
     }
 }

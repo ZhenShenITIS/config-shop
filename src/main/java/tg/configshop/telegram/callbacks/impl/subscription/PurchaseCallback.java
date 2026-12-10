@@ -23,6 +23,7 @@ import tg.configshop.telegram.callbacks.Callback;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
+
 @Component
 @RequiredArgsConstructor
 public class PurchaseCallback implements Callback {
@@ -60,16 +61,19 @@ public class PurchaseCallback implements Callback {
         try {
             var quote = hasQuote ? PurchaseButton.QuotedRenewal.decode(parts[1]) : null;
             int days = hasQuote ? quote.days() : Integer.parseInt(parts[1]);
-            int devices = hasQuote ? quote.devices() : Integer.parseInt(parts[2]);
             var accountId = userService.accountId(userId);
             var purchase = hasQuote
                     ? subscriptionService.renewSubscription(quote.operationId(), accountId, quote.subscriptionId(),
-                            days, devices, quote.price())
-                    : renewFromLegacyButton(parts, data, userId, chatId, messageId, accountId, days, devices);
+                            days, quote.devices(), quote.price())
+                    : resumeLegacy(parts, data, userId, chatId, messageId, accountId, days);
+            if (purchase == null) {
+                sendPriceChanged(telegramClient, chatId, messageId, days);
+                return;
+            }
             switch (purchase.status()) {
                 case COMPLETED -> sendSuccessMessage(telegramClient, chatId, messageId);
                 case INSUFFICIENT_BALANCE -> sendInsufficientBalanceMessage(telegramClient, chatId, messageId);
-                case TERMS_CHANGED -> sendPriceChanged(telegramClient, chatId, messageId, days, devices);
+                case TERMS_CHANGED -> sendPriceChanged(telegramClient, chatId, messageId, days);
                 case MANUAL_REVIEW -> sendUnknownError(telegramClient, chatId, messageId);
                 default -> sendPending(telegramClient, chatId, messageId, data);
             }
@@ -84,20 +88,21 @@ public class PurchaseCallback implements Callback {
         }
     }
 
-    private SubscriptionChangeResult renewFromLegacyButton(String[] parts, String data, Long userId,
-            Long chatId, Integer messageId, UUID accountId, int days, int devices) {
+    private SubscriptionChangeResult resumeLegacy(String[] parts, String data, Long userId,
+            Long chatId, Integer messageId, UUID accountId, int days) {
         UUID subscriptionId = parts.length == 5 ? PurchaseButton.decode(parts[4]) : userService.subscriptionId(userId);
         UUID operationId = parts.length == 5 ? PurchaseButton.decode(parts[3])
                 : UUID.nameUUIDFromBytes(("legacy-renewal:" + chatId + ":" + messageId + ":" + data)
                         .getBytes(StandardCharsets.UTF_8));
-        return subscriptionService.renewSubscription(operationId, accountId, subscriptionId, days, devices);
+        return subscriptionService.resumeLegacyRenewal(operationId, accountId, subscriptionId, days,
+                Integer.parseInt(parts[2])).orElse(null);
     }
 
-    private void sendPriceChanged(TelegramClient client, Long chatId, Integer messageId, int days, int devices) {
+    private void sendPriceChanged(TelegramClient client, Long chatId, Integer messageId, int days) {
         var keyboard = InlineKeyboardMarkup.builder()
                 .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
                         .text("Посмотреть новую цену")
-                        .callbackData(CallbackName.CONFIRM_BUY.getCallbackName() + ":" + days + ":" + devices).build()))
+                        .callbackData(CallbackName.CONFIRM_BUY.getCallbackName() + ":" + days).build()))
                 .build();
         editMessage(client, chatId, messageId, "Цена изменилась. Подтвердите покупку по новой цене.", keyboard);
     }

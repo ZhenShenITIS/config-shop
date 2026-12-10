@@ -121,8 +121,8 @@ public class WebRegistrationService {
             trialCreated = subscriptions.existsByAccount_Id(result.accountId());
         }
         return new ConfirmEmailResponse(true, trialCreated, result.accountId(), trialCreated
-                ? "Почта подтверждена. Пробная подписка создана."
-                : "Почта подтверждена, но выдачу пробной подписки не удалось завершить. Обратитесь в поддержку и укажите accountId.");
+                ? "Почта подтверждена. Пробный доступ уже в личном кабинете."
+                : "Почта подтверждена. Пробный доступ пока недоступен. Вы можете купить доступ в личном кабинете.");
     }
 
     private UUID resolveReferrer(String code) {
