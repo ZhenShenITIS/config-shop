@@ -28,7 +28,7 @@ import static org.mockito.Mockito.when;
 
 class SubscriptionCallbackTest {
     @Test
-    void connectionShowsTheStandardUrlAndImportInstructions() throws Exception {
+    void connectionShowsTheUrlInABlockquoteAndImportInstructions() throws Exception {
         String rawUrl = "https://example.com/subscription-id?x=1&y=2";
         long userId = 42L;
         BotUser botUser = tg.configshop.TestUsers.user(userId, "remote-user", 123L);
@@ -59,7 +59,7 @@ class SubscriptionCallbackTest {
         var edit = ArgumentCaptor.forClass(EditMessageText.class);
         verify(telegram).execute(edit.capture());
         var result = edit.getValue();
-        assertTrue(result.getText().contains(rawUrl.replace("&", "&amp;")));
+        assertTrue(result.getText().contains("<blockquote>https://example.com/subscription-id?x=1&amp;y=2</blockquote>"));
         assertTrue(result.getText().contains("из буфера обмена"));
         assertEquals("42", result.getChatId());
         assertEquals(10, result.getMessageId());

@@ -87,7 +87,7 @@ public class SubscriptionCallback implements Callback {
         var escapedUrl = url.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
         return """
                 🔗 <b>Ссылка для подключения</b>
-                <code>%s</code>
+                <blockquote>%s</blockquote>
                 Скопируйте ссылку. В VPN-клиенте с поддержкой подписок выберите добавление по URL или из буфера обмена.
                 """.formatted(escapedUrl);
     }
