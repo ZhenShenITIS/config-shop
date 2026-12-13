@@ -34,6 +34,7 @@ export function PromoCodeAction({ subscriptionId }: { subscriptionId?: string })
     void client.invalidateQueries({ queryKey: getGetRenewalOptionsQueryKey(extendedSubscription) });
   }, [client, extendedSubscription]);
 
+  const label = result?.referral ? 'Реферальный промокод' : 'Промокод';
   const processing = result?.status === 'PENDING';
 
   return <form onSubmit={event => {
@@ -54,10 +55,10 @@ export function PromoCodeAction({ subscriptionId }: { subscriptionId?: string })
         </Button>
       </Group>
       <ErrorAlert error={activation.error ?? status.error} />
-      {processing && <Alert color="blue">Промокод принят. Срок подписки обновится после обработки.</Alert>}
+      {processing && <Alert color="blue">{label} принят. Срок подписки обновится после обработки.</Alert>}
       {result?.status === 'APPLIED' && <Alert color="teal">
         {result.reward === 'BALANCE' ? 'Промокод применён. Баланс пополнен.'
-          : 'Промокод применён. Добавлено дней доступа — ' + result.days + '.'}
+          : label + ' применён. Добавлено дней доступа — ' + result.days + '.'}
       </Alert>}
       {result?.status === 'MANUAL_REVIEW' && <Alert color="yellow">Продление требует проверки. Обратитесь в поддержку.</Alert>}
     </Stack>

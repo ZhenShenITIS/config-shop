@@ -19,7 +19,7 @@ import tg.configshop.exceptions.promocode.InvalidSymbolsPromoException;
 import tg.configshop.exceptions.promocode.PromoCodeAlreadyExistException;
 import tg.configshop.exceptions.promocode.TooManyReferralPromoException;
 import tg.configshop.repositories.UserStateRepository;
-import tg.configshop.services.PromoCodeService;
+import tg.configshop.services.ReferralService;
 import tg.configshop.telegram.callbacks.impl.referrals.ReferralCallback;
 import tg.configshop.telegram.dialogstages.DialogStage;
 
@@ -29,7 +29,7 @@ public class AddRefPromoInputStage implements DialogStage {
     private final TelegramUserService userService;
     private final UserStateRepository stateRepository;
     private final ReferralCallback referralCallback;
-    private final PromoCodeService promoCodeService;
+    private final ReferralService referrals;
 
     @Override
     public DialogStageName getDialogStage() {
@@ -64,7 +64,7 @@ public class AddRefPromoInputStage implements DialogStage {
 
         try {
 
-            promoCodeService.createReferralPromoCode(code, userService.accountId(userId));
+            referrals.createReferralCode(userService.accountId(userId), code);
             responseText = MessageText.ADD_REF_PROMO_SUCCESS.getMessageText();
             stateRepository.put(userId, DialogStageName.NONE);
 

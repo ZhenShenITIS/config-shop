@@ -1,19 +1,16 @@
 package tg.configshop.repositories;
 
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import tg.configshop.dto.ReferralView;
-import java.util.UUID;
 import tg.configshop.model.Referral;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface ReferralRepository extends JpaRepository<Referral, UUID> {
-    int countReferralsByReferrer_Id(UUID referrerId);
-
     Optional<Referral> findByReferral_Id(UUID referralId);
 
     @Query(value = """
@@ -35,65 +32,34 @@ public interface ReferralRepository extends JpaRepository<Referral, UUID> {
     boolean isAccountAncestorOf(@Param("accountId") UUID accountId,
                              @Param("potentialReferrerId") UUID potentialReferrerId);
 
+    @Modifying
+    @Query(value = "LOCK TABLE referrals IN SHARE ROW EXCLUSIVE MODE", nativeQuery = true)
+    void lockTree();
 
-
+    interface LevelTotals {
+        int getLvl();
+        long getMembers();
+        long getEarned();
+    }
 
     @Query(value = """
-        WITH RECURSIVE referral_tree AS (
-
-            SELECT
-                r.referral_id        AS referral_id,
-                r.created_at         AS referred_at,
-                1                    AS lvl
-            FROM referrals r
-            WHERE r.referrer_id = :referrerId
-
+        WITH RECURSIVE tree(id, lvl) AS (
+            SELECT referral_id, 1 FROM referrals WHERE referrer_id = :owner
             UNION ALL
-
-
-            SELECT
-                r.referral_id        AS referral_id,
-                r.created_at         AS referred_at,
-                rt.lvl + 1           AS lvl
-            FROM referrals r
-            JOIN referral_tree rt ON r.referrer_id = rt.referral_id
-            WHERE rt.lvl < 3
+            SELECT r.referral_id, t.lvl + 1 FROM tree t JOIN referrals r ON r.referrer_id = t.id
+            WHERE t.lvl < 3
+        ), members AS (
+            SELECT lvl, count(*) AS total FROM tree GROUP BY lvl
+        ), rewards AS (
+            SELECT coalesce(u.referral_level, t.lvl) AS lvl, sum(u.value) AS total
+            FROM top_ups u LEFT JOIN tree t ON u.referral_level IS NULL AND u.referral_id = t.id
+            WHERE u.account_id = :owner AND u.top_up_source = 'REFERRAL'
+            GROUP BY coalesce(u.referral_level, t.lvl)
         )
-        SELECT
-            rt.referral_id                AS accountId,
-            rt.referred_at                AS referredAt,
-            rt.lvl                        AS lvl,
-            COALESCE(SUM(t.value), 0)     AS profit
-        FROM referral_tree rt
-        LEFT JOIN top_ups t
-            ON t.referral_id = rt.referral_id AND t.top_up_source = 'REFERRAL' AND t.account_id = :referrerId
-        GROUP BY rt.referral_id, rt.referred_at, rt.lvl
-        ORDER BY rt.lvl, rt.referred_at DESC
-        """,
-            countQuery = """
-        WITH RECURSIVE referral_tree AS (
-
-            SELECT
-                r.referral_id,
-                1 AS lvl
-            FROM referrals r
-            WHERE r.referrer_id = :referrerId
-
-            UNION ALL
-
-
-            SELECT
-                r.referral_id,
-                rt.lvl + 1
-            FROM referrals r
-            JOIN referral_tree rt ON r.referrer_id = rt.referral_id
-            WHERE rt.lvl < 3
-        )
-        SELECT COUNT(*) FROM referral_tree
-        """,
-            nativeQuery = true)
-    Page<ReferralView> findReferralsProjection(
-            @Param("referrerId") UUID referrerId,
-            Pageable pageable
-    );
+        SELECT l.lvl AS lvl, coalesce(m.total, 0) AS members, coalesce(r.total, 0) AS earned
+        FROM generate_series(1, 3) l(lvl)
+        LEFT JOIN members m ON m.lvl = l.lvl LEFT JOIN rewards r ON r.lvl = l.lvl
+        ORDER BY l.lvl
+        """, nativeQuery = true)
+    List<LevelTotals> totals(UUID owner);
 }

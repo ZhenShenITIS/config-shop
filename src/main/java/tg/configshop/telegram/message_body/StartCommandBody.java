@@ -42,11 +42,11 @@ public class StartCommandBody {
 
 
 
-    public BotMessageParams getMessage (User user, Long referrerId) {
+    public BotMessageParams getMessage (User user, String promoCode) {
         long userId = user.getId();
         BotUser botUser;
         if (!registrationService.isRegistered(userId)) {
-            return getLegalAgreementMessage(user.getFirstName(), referrerId);
+            return getLegalAgreementMessage(user.getFirstName(), promoCode);
         } else {
             botUser = userService.getUser(userId);
         }
@@ -121,13 +121,13 @@ public class StartCommandBody {
 
     }
 
-    private BotMessageParams getLegalAgreementMessage(String firstName, Long referrerId) {
+    private BotMessageParams getLegalAgreementMessage(String firstName, String promoCode) {
 
         String text = MessageText.START_LEGAL_NOTICE.getMessageText()
-                .formatted(firstName, agreementUrl, policyUrl);
+                .formatted(StringUtil.getSafeHtmlString(firstName), agreementUrl, policyUrl);
         String confirmCallbackData = CallbackName.DOCS_CONFIRM.getCallbackName();
-        if (referrerId != null) {
-            confirmCallbackData += ":" + referrerId;
+        if (promoCode != null && promoCode.matches("[a-zA-Z0-9_-]{1,62}")) {
+            confirmCallbackData += ":" + promoCode;
         }
 
         InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()

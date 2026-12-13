@@ -17,7 +17,7 @@ public interface PurchaseRepository extends JpaRepository<Purchase, UUID> {
           CASE WHEN l.type = 'WITHDRAWAL_REJECT' THEN 'ADMIN' ELSE t.top_up_source END AS topUpSource,
           p.type AS purchaseType, coalesce(p.sub_devices, p.device_count) AS deviceCount,
           p.sub_days AS durationDays, p.traffic_gb AS trafficGb,
-          w.status AS withdrawalStatus,
+          w.id AS withdrawalId, w.status AS withdrawalStatus,
           w.type AS withdrawalType
         FROM balance_log l
         LEFT JOIN top_ups t ON t.id = l.top_up_id

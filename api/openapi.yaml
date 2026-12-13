@@ -33,7 +33,15 @@ paths:
     post:
       operationId: resendConfirmation
       requestBody:
-        $ref: '#/components/requestBodies/Email'
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 320 }
+                referralCode: { type: string, maxLength: 255 }
       responses:
         '202': { $ref: '#/components/responses/Message' }
         default: { $ref: '#/components/responses/Error' }
@@ -411,9 +419,80 @@ paths:
         '200': { $ref: '#/components/responses/RenewalOperation' }
         '404': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
+  /api/me/referrals:
+    get:
+      operationId: getReferrals
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Three referral levels, own invitation codes and withdrawal terms
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReferralOverview' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/me/referrals/codes:
+    post:
+      operationId: createReferralCode
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, minLength: 3, maxLength: 20, pattern: '^[a-zA-Z0-9_-]+$' }
+      responses:
+        '201':
+          description: New invitation code
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReferralCode' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/me/withdrawals:
+    get:
+      operationId: getPendingWithdrawals
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: status
+          in: query
+          required: true
+          schema: { type: string, enum: [IN_PROGRESS] }
+      responses:
+        '200':
+          description: Pending applications of the authenticated account
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Withdrawal' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createWithdrawal
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId, amount, wallet]
+              properties:
+                requestId: { type: string, format: uuid, description: Reuse on retry of the same application }
+                amount: { type: integer, format: int64, minimum: 1 }
+                wallet: { type: string, pattern: '^T[1-9A-HJ-NP-Za-km-z]{33}$' }
+      responses:
+        '200':
+          description: Created or previously submitted application
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Withdrawal' }
+        default: { $ref: '#/components/responses/Error' }
   /api/me/promo-activations:
     post:
       operationId: activatePromoCode
+      description: Rejects self_referral, cyclic_referral and already_referred with HTTP 409.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -761,6 +840,39 @@ components:
         charged: { type: boolean }
         expiresAt: { type: string, format: date-time, nullable: true }
         supportUrl: { type: string, format: uri, nullable: true }
+    ReferralCode:
+      type: object
+      required: [code, activations]
+      properties:
+        code: { type: string }
+        activations: { type: integer, format: int64 }
+    ReferralOverview:
+      type: object
+      required: [levels, codes, availableAmount, minimumAmount]
+      properties:
+        levels:
+          type: array
+          items:
+            type: object
+            required: [level, count, earned, percentage]
+            properties:
+              level: { type: integer }
+              count: { type: integer, format: int64 }
+              earned: { type: integer, format: int64 }
+              percentage: { type: integer }
+        codes:
+          type: array
+          items: { $ref: '#/components/schemas/ReferralCode' }
+        availableAmount: { type: integer, format: int64 }
+        minimumAmount: { type: integer, format: int64 }
+    Withdrawal:
+      type: object
+      required: [id, amount, createdAt, status]
+      properties:
+        id: { type: string, format: uuid }
+        amount: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        status: { type: string, enum: [IN_PROGRESS, DONE, REJECTED] }
     PromoActivationRequest:
       type: object
       required: [code]
@@ -773,8 +885,9 @@ components:
           description: The selected subscription, required for codes that grant access days.
     PromoActivation:
       type: object
-      required: [reward, status]
+      required: [reward, status, referral]
       properties:
+        referral: { type: boolean }
         reward: { type: string, enum: [BALANCE, ACCESS_DAYS] }
         status: { type: string, enum: [PENDING, APPLIED, MANUAL_REVIEW] }
         amount: { type: integer, format: int64, nullable: true }
@@ -869,6 +982,7 @@ components:
       required: [token]
       properties:
         token: { type: string }
+        referralCode: { type: string, maxLength: 255 }
     ResetPasswordRequest:
       type: object
       required: [token, password]
@@ -888,6 +1002,7 @@ components:
       properties:
         emailVerified: { type: boolean }
         trialCreated: { type: boolean }
+        promoMessage: { type: string, nullable: true }
         accountId: { type: string, format: uuid }
         message: { type: string }
     Message:
@@ -944,6 +1059,7 @@ components:
         durationDays: { type: integer, nullable: true }
         trafficGb: { type: integer, nullable: true }
         deviceCount: { type: integer, nullable: true }
+        withdrawalId: { type: string, format: uuid, nullable: true }
         withdrawalStatus:
           type: string
           nullable: true

@@ -31,7 +31,7 @@ class RemnawaveRegistrationTest {
     @ParameterizedTest @ValueSource(ints = {2,3})
     void savesIdForNewUser(int version) {
         when(client.createBasicUser("736", 736L)).thenReturn(response(version,123L));
-        var user = service(version).registerUser(telegramUser(), null);
+        var user = service(version).registerUser(telegramUser()).orElseThrow();
         assertEquals(736L, user.getId()); assertEquals(123L, user.getRemnawaveId());
         assertEquals(version == 2 ? "uuid" : null, user.getRemnawaveUuid());
         verify(repository).save(user);
@@ -42,7 +42,7 @@ class RemnawaveRegistrationTest {
         when(client.createBasicUser("736",736L)).thenThrow(new HttpClientErrorException(HttpStatus.CONFLICT,"duplicate",
                 "{\"errorCode\":\"A019\"}".getBytes(), java.nio.charset.StandardCharsets.UTF_8));
         when(client.getUserByUsername("736")).thenReturn(response(version,123L));
-        var user = service(version).registerUser(telegramUser(),null);
+        var user = service(version).registerUser(telegramUser()).orElseThrow();
         assertEquals(123L,user.getRemnawaveId()); verify(client).getUserByUsername("736");
         verify(scheduler,never()).scheduleTrialTrafficChecks(any(),any());
         verify(scheduler).scheduleSubscriptionNotifications(account.getId(),subscriptionId,response(version,123L).expireAt());
@@ -51,7 +51,7 @@ class RemnawaveRegistrationTest {
     void doesNotSaveRegistrationWithoutId(int version) {
         when(client.createBasicUser("736",736L)).thenReturn(response(version,null));
         var service=service(version);
-        assertThrows(IllegalStateException.class, () -> service.registerUser(telegramUser(),null));
+        assertThrows(IllegalStateException.class, () -> service.registerUser(telegramUser()));
         verify(repository,never()).save(any()); verifyNoInteractions(referrals,scheduler,accounts,subscriptions);
     }
     private TelegramRegistrationService service(int version) {
@@ -62,7 +62,7 @@ class RemnawaveRegistrationTest {
         when(repository.save(any())).thenAnswer(i -> i.getArgument(0));
         var common=new RegistrationServiceImpl(accounts,subscriptions,client,new RemnawaveApiVersion(version),scheduler,
                 mock(PlatformTransactionManager.class));
-        return new TelegramRegistrationService(repository,new AccountService(accounts,mock(BalanceService.class)),common,referrals,client);
+        return new TelegramRegistrationService(repository,new AccountService(accounts,mock(BalanceService.class)),common,referrals,client,mock(PlatformTransactionManager.class));
     }
     private User telegramUser() { return new User(736L,"Name",false); }
     private RemnawaveUserResponse response(int version,Long id) {

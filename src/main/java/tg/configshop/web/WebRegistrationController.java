@@ -35,14 +35,14 @@ public class WebRegistrationController {
     @PostMapping("/confirm-email")
     public ConfirmEmailResponse confirm(@Valid @RequestBody ConfirmEmailRequest body, HttpServletRequest request) {
         rateLimiter.confirm(request.getRemoteAddr());
-        return registration.confirm(body.token());
+        return registration.confirm(body.token(), body.referralCode());
     }
 
     @PostMapping("/resend-confirmation")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public MessageResponse resend(@Valid @RequestBody ResendConfirmationRequest body, HttpServletRequest request) {
         rateLimiter.resend(request.getRemoteAddr());
-        registration.resend(body.email());
+        registration.resend(body.email(), body.referralCode());
         return new MessageResponse("Если адрес ожидает подтверждения, письмо отправлено.");
     }
 }

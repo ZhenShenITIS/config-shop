@@ -30,7 +30,6 @@ public class EmailConfirmation {
     private UUID webUserId;
     @Column(nullable = false, unique = true, length = 64)
     private String tokenHash;
-    private UUID referrerAccountId;
     @Column(nullable = false)
     private Instant createdAt;
     @Column(nullable = false)

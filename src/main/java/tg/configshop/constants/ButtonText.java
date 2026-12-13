@@ -16,8 +16,6 @@ public enum ButtonText {
     HISTORY("📜 История операций"),
     TOP_UP("💳 Пополнить"),
     BACK("🔙 Назад"),
-    REF_LIST("👥 Список рефералов"),
-    REF_ANALYTICS("📈 Аналитика"),
     WITHDRAW("📤 Вывод"),
     BUY_SUB("💳 Продлить / Купить"),
     BUY_SUBSCRIPTION("📄 Продлить / купить доступ"),

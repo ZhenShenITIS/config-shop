@@ -16,6 +16,7 @@ public class AccountMergeService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public UUID merge(UUID telegramAccount, UUID webAccount) {
+        jdbc.sql("LOCK TABLE referrals IN SHARE ROW EXCLUSIVE MODE").update();
         var ordered = jdbc.sql("""
                 SELECT id FROM accounts WHERE id IN (:telegram, :web)
                 ORDER BY created_at, id FOR UPDATE
@@ -54,14 +55,12 @@ public class AccountMergeService {
         }
         moveReference("promo_codes", "referrer_id", keep, move);
         moveReference("top_ups", "referral_id", keep, move);
-        moveReference("email_confirmations", "referrer_account_id", keep, move);
 
         jdbc.sql("DELETE FROM accounts WHERE id = :move").param("move", move).update();
         return keep;
     }
 
     private void moveReferrals(UUID keep, UUID move) {
-        jdbc.sql("LOCK TABLE referrals IN SHARE ROW EXCLUSIVE MODE").update();
         var parents = jdbc.sql("""
                 DELETE FROM referrals WHERE referral_id IN (:keep, :move)
                 RETURNING id, referrer_id, referral_id, created_at

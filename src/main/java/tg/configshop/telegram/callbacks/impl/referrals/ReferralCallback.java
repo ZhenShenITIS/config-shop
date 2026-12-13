@@ -12,12 +12,10 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import tg.configshop.constants.ButtonText;
 import tg.configshop.constants.CallbackName;
 import tg.configshop.constants.MessageText;
-import tg.configshop.model.BotUser;
-import tg.configshop.services.ReferralService; // Твой интерфейс
+import tg.configshop.services.ReferralService;
 import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.callbacks.Callback;
 
-import java.util.List;
 
 @Component
 @RequiredArgsConstructor
@@ -40,42 +38,25 @@ public class ReferralCallback implements Callback {
         long chatId = callbackQuery.getMessage().getChatId();
         int messageId = callbackQuery.getMessage().getMessageId();
 
-        int allCount = referralService.getAllReferralCount(userService.accountId(userId));
-        long profit = referralService.getAllProfit(userService.accountId(userId));
-        long available = referralService.getAvailableSumToWithdraw(userService.accountId(userId));
-        List<String> promoCode = referralService.getReferralPromoCodes(userService.accountId(userId));
-        BotUser botUser = userService.getUser(userId);
-
-        int lvl1 = botUser.getReferralPercentage1lvl();
-
-        int lvl2 = botUser.getReferralPercentage2lvl();
-        int lvl3 = botUser.getReferralPercentage3lvl();
-
-        String messageTemplate =
-                promoCode.size() > 1 ?
-                        MessageText.REFERRAL_MENU_MANY_CODES.getMessageText() :
-                        MessageText.REFERRAL_MENU.getMessageText();
-
-        String refLink = String.format("https://t.me/%s?start=%d", botUsername, userId);
-
-        String text = messageTemplate.formatted(
-                allCount,
-                profit,
-                available,
-                getPromoAsString(promoCode),
-                lvl1,
-                lvl2,
-                lvl3,
-                refLink
-        );
-
+        var overview = referralService.getOverview(userService.accountId(userId));
+        var text = new StringBuilder("<b>Реферальная программа</b>\n\n")
+                .append("Пригласите друзей по ссылке. При регистрации они получат 20 дней доступа. ")
+                .append("За пополнения баланса вы получаете процент.\n\n");
+        for (var level : overview.levels()) {
+            text.append("%d-й уровень (%d%%) · %d чел. · %d ₽\n".formatted(
+                    level.level(), level.percentage(), level.count(), level.earned()));
+        }
+        text.append("\nДоступно к выводу — <b>").append(overview.availableAmount()).append(" ₽</b>")
+                .append("\n\n<b>Мои промокоды</b>\n");
+        for (var code : overview.codes()) {
+            String safe = tg.configshop.util.StringUtil.getSafeHtmlString(code.code());
+            text.append("<code>").append(safe).append("</code> · активаций ").append(code.activations())
+                    .append("\n<code>https://t.me/").append(botUsername).append("?start=").append(safe)
+                    .append("</code>\n");
+        }
 
         InlineKeyboardMarkup markup = InlineKeyboardMarkup.builder()
                 .keyboardRow(new InlineKeyboardRow(
-                        InlineKeyboardButton.builder()
-                                .text(ButtonText.REF_LIST.getText())
-                                .callbackData(CallbackName.REF_LIST.getCallbackName())
-                                .build(),
                         InlineKeyboardButton.builder()
                                 .text(ButtonText.WITHDRAW.getText())
                                 .callbackData(CallbackName.WITHDRAW.getCallbackName())
@@ -98,7 +79,7 @@ public class ReferralCallback implements Callback {
         EditMessageText editMessage = EditMessageText.builder()
                 .chatId(chatId)
                 .messageId(messageId)
-                .text(text)
+                .text(text.toString())
                 .replyMarkup(markup)
                 .parseMode("HTML")
                 .disableWebPagePreview(true)
@@ -109,16 +90,5 @@ public class ReferralCallback implements Callback {
         } catch (Exception e) {
             e.printStackTrace();
         }
-    }
-
-
-    private String getPromoAsString (List<String> promoCodes) {
-        StringBuilder sb = new StringBuilder();
-        for (String s : promoCodes) {
-            sb.append("\n<code>");
-            sb.append(s);
-            sb.append("</code>");
-        }
-        return sb.toString();
     }
 }

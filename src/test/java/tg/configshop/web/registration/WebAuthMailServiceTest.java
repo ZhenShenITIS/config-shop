@@ -21,7 +21,7 @@ class WebAuthMailServiceTest {
         var service = new WebAuthMailService(new StaticListableBeanFactory().getBeanProvider(JavaMailSender.class),
                 alerts, "noreply@example.com", "https://example.com/confirm", "");
         var failure = assertThrows(WebAuthException.class,
-                () -> service.send(UUID.randomUUID(), "user@example.com", "token"));
+                () -> service.send(UUID.randomUUID(), "user@example.com", "token", null));
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, failure.getStatus());
     }
 
@@ -33,7 +33,7 @@ class WebAuthMailServiceTest {
         for (String url : new String[]{"", "javascript:alert(1)", "https://example.com/confirm#old"}) {
             var service = new WebAuthMailService(beans.getBeanProvider(JavaMailSender.class),
                     alerts, "noreply@example.com", url, "");
-            assertThrows(WebAuthException.class, () -> service.send(UUID.randomUUID(), "user@example.com", "token"));
+            assertThrows(WebAuthException.class, () -> service.send(UUID.randomUUID(), "user@example.com", "token", null));
         }
         verifyNoInteractions(sender);
     }

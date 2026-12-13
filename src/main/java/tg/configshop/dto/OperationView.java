@@ -25,6 +25,7 @@ public interface OperationView {
     Integer getDurationDays();
     Integer getTrafficGb();
 
+    UUID getWithdrawalId();
     WithdrawalStatus getWithdrawalStatus();
     WithdrawalType getWithdrawalType();
 }

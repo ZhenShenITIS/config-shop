@@ -119,6 +119,7 @@ class WebRegistrationIntegrationTest {
     @Autowired ReferralRepository referralRepository;
     @Autowired RemnawaveSubscriptionRepository subscriptions;
     @Autowired ReferralService referrals;
+    @Autowired tg.configshop.services.WithdrawalService withdrawals;
     @Autowired BalanceService balances;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired WebRefreshTokenRepository refreshTokens;
@@ -176,12 +177,13 @@ class WebRegistrationIntegrationTest {
     void confirmsOnceCreatesTrialAndReferralWithoutCreditingBalance() throws Exception {
         UUID referrer = accounts.saveAndFlush(Account.builder().build()).getId();
         referrals.createReferralCode(referrer);
-        String code = referrals.getReferralPromoCodes(referrer).getFirst();
+        String code = referrals.createReferralCode(referrer, "FRIENDS");
         register("user@example.com", PASSWORD, code.toLowerCase());
         assertEquals(0, referralRepository.count());
         String token = lastToken();
         var user = users.findByEmailIgnoreCase("user@example.com").orElseThrow();
-        confirm(token).andExpect(status().isOk())
+        mvc.perform(postJson("/api/auth/confirm-email", Map.of("token", token, "referralCode", "friends")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.promoMessage").value(containsString("15")))
                 .andExpect(jsonPath("$.emailVerified").value(true))
                 .andExpect(jsonPath("$.trialCreated").value(true))
                 .andExpect(jsonPath("$.accountId").value(user.getAccountId().toString()));
@@ -190,10 +192,13 @@ class WebRegistrationIntegrationTest {
         assertEquals(NOW, confirmations.findFirstByWebUserIdOrderByCreatedAtDescIdDesc(user.getId()).orElseThrow().getUsedAt());
         assertEquals(referrer, referrals.getReferrerId(user.getAccountId()).orElseThrow());
         assertEquals(1, referralRepository.count());
-        assertEquals(1, referrals.getReferralPromoCodes(user.getAccountId()).size());
+        assertEquals(1, referrals.getOverview(user.getAccountId()).codes().size());
         assertEquals(1, subscriptions.count());
         assertEquals(0, balances.balance(user.getAccountId()));
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM promo_code_uses", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM promo_code_uses", Integer.class));
+        assertEquals(15, jdbc.queryForObject("select days from subscription_changes", Integer.class));
+        assertEquals(1, referrals.getOverview(referrer).codes().stream().filter(c -> c.code().equals(code))
+                .findFirst().orElseThrow().activations());
         verify(remote, times(1)).createBasicUser("a_" + user.getAccountId().toString().replace("-", ""));
         verify(scheduler, times(1)).scheduleTrialTrafficChecks(eq(user.getAccountId()), any());
     }
@@ -211,7 +216,7 @@ class WebRegistrationIntegrationTest {
         assertNotNull(user.getEmailVerifiedAt());
         assertEquals(1, accounts.count());
         assertEquals(0, subscriptions.count());
-        assertEquals(1, referrals.getReferralPromoCodes(user.getAccountId()).size());
+        assertEquals(1, referrals.getOverview(user.getAccountId()).codes().size());
         confirm(token).andExpect(status().isOk()).andExpect(jsonPath("$.trialCreated").value(false));
         verify(remote, times(1)).createBasicUser(anyString());
         verifyNoInteractions(scheduler);
@@ -221,18 +226,38 @@ class WebRegistrationIntegrationTest {
     void resendReplacesTokenPreservesReferrerAndEnforcesCooldown() throws Exception {
         UUID referrer = accounts.saveAndFlush(Account.builder().build()).getId();
         referrals.createReferralCode(referrer);
-        register("user@example.com", PASSWORD, referrals.getReferralPromoCodes(referrer).getFirst());
+        String code = referrals.getOverview(referrer).codes().getFirst().code();
+        register("user@example.com", PASSWORD, code);
         String oldToken = lastToken();
         resend("USER@example.com").andExpect(status().isTooManyRequests());
         when(clock.instant()).thenReturn(NOW.plusSeconds(61));
-        resend("  USER@EXAMPLE.com  ").andExpect(status().isAccepted());
+        mvc.perform(postJson("/api/auth/resend-confirmation", Map.of("email", "  USER@EXAMPLE.com  ", "referralCode", code)))
+                .andExpect(status().isAccepted());
+        verify(sender, times(2)).send(argThat((SimpleMailMessage m) -> m.getText().contains("&ref=" + code)));
         String newToken = lastToken();
         assertNotEquals(oldToken, newToken);
         assertEquals(1, confirmations.count());
         confirm(oldToken).andExpect(status().isBadRequest());
-        confirm(newToken).andExpect(status().isOk()).andExpect(jsonPath("$.trialCreated").value(true));
+        mvc.perform(postJson("/api/auth/confirm-email", Map.of("token", newToken, "referralCode", code)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.trialCreated").value(true));
         UUID accountId = users.findByEmailIgnoreCase("user@example.com").orElseThrow().getAccountId();
         assertEquals(referrer, referrals.getReferrerId(accountId).orElseThrow());
+    }
+
+    @Test
+    void resendWithoutCodeDoesNotInferAnInviterFromThePreviousEmail() throws Exception {
+        UUID owner = accounts.saveAndFlush(Account.builder().build()).getId();
+        referrals.createReferralCode(owner, "FRIENDS");
+        register("user@example.com", PASSWORD, "FRIENDS");
+        when(clock.instant()).thenReturn(NOW.plusSeconds(61));
+        resend("user@example.com").andExpect(status().isAccepted());
+        String token = lastToken();
+        verify(sender).send(argThat((SimpleMailMessage mail) -> mail.getText().contains("#token=" + token + "\n")));
+        confirm(token).andExpect(status().isOk()).andExpect(jsonPath("$.trialCreated").value(true));
+        mvc.perform(postJson("/api/auth/confirm-email", Map.of("token", token, "referralCode", "FRIENDS")))
+                .andExpect(status().isOk());
+        assertEquals(0, referralRepository.count());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM promo_code_uses", Integer.class));
     }
 
     @Test
@@ -277,17 +302,16 @@ class WebRegistrationIntegrationTest {
         verifyNoInteractions(sender, remote);
     }
 
-    @Test
-    void invalidReferralAndOrdinaryPromoAreRejectedBeforeCreatingAccount() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"UNKNOWN", "ORDINARY"})
+    void invalidReferralAndOrdinaryPromoLeaveTheTrialIntact(String code) throws Exception {
         promoCodes.saveAndFlush(PromoCode.builder().code("ORDINARY").amount(100L).build());
-        for (String code : List.of("UNKNOWN", "ORDINARY")) {
-            mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                            .content(payload("user@example.com", PASSWORD, code)))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_referral_code"));
-        }
-        assertEquals(0, accounts.count());
-        assertEquals(0, users.count());
-        verifyNoInteractions(sender, remote);
+        register("user@example.com", PASSWORD, code);
+        mvc.perform(postJson("/api/auth/confirm-email", Map.of("token", lastToken(), "referralCode", code)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.trialCreated").value(true))
+                .andExpect(jsonPath("$.promoMessage").value(containsString("Не удалось")));
+        assertEquals(0, referralRepository.count());
+        assertEquals(0, jdbc.queryForObject("select count(*) from promo_code_uses", Integer.class));
     }
 
     @Test
@@ -530,17 +554,10 @@ class WebRegistrationIntegrationTest {
         jdbc.update("INSERT INTO referrals (referrer_id, referral_id) VALUES (?, ?), (?, ?), (?, ?)",
                 parent, keep, otherParent, move, move, child);
         UUID promo = jdbc.queryForObject("""
-                INSERT INTO promo_codes (code, amount, current_uses, is_referral, referrer_id)
-                VALUES ('moved-code', 1, 2, true, ?) RETURNING id
+                INSERT INTO promo_codes (code, access_days, current_uses, is_referral, referrer_id)
+                VALUES ('moved-code', 15, 2, true, ?) RETURNING id
                 """, UUID.class, move);
         jdbc.update("INSERT INTO promo_code_uses (promo_code_id, account_id) VALUES (?, ?), (?, ?)", promo, keep, promo, move);
-        UUID pendingAccount = accounts.saveAndFlush(Account.builder().build()).getId();
-        UUID pendingUser = users.saveAndFlush(WebUser.builder().accountId(pendingAccount)
-                .email("pending@example.com").passwordHash(webUser.getPasswordHash()).build()).getId();
-        jdbc.update("""
-                INSERT INTO email_confirmations (web_user_id, token_hash, referrer_account_id, expires_at)
-                VALUES (?, ?, ?, now() + interval '1 day')
-                """, pendingUser, "e".repeat(64), move);
 
         mvc.perform(post("/api/auth/link-telegram")).andExpect(status().isUnauthorized());
         var session = login("user@example.com", PASSWORD).andExpect(status().isOk()).andReturn().getResponse();
@@ -565,7 +582,6 @@ class WebRegistrationIntegrationTest {
         assertEquals(keep, jdbc.queryForObject("SELECT referrer_id FROM referrals WHERE referral_id = ?", UUID.class, child));
         assertEquals(keep, jdbc.queryForObject("SELECT referrer_id FROM promo_codes WHERE id = ?", UUID.class, promo));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM promo_code_uses WHERE promo_code_id = ?", Integer.class, promo));
-        assertEquals(keep, jdbc.queryForObject("SELECT referrer_account_id FROM email_confirmations WHERE web_user_id = ?", UUID.class, pendingUser));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM web_telegram_links", Integer.class));
         var refreshed = refresh(session.getCookie(REFRESH_COOKIE)).andExpect(status().isOk()).andReturn().getResponse();
         String newToken = new ObjectMapper().readTree(refreshed.getContentAsString()).get("accessToken").asText();
@@ -749,6 +765,102 @@ class WebRegistrationIntegrationTest {
         assertEquals(keep, telegramLinks.redeem(42L, telegramLinks.issue(web.getId()).code()));
         assertEquals(1, referralRepository.count());
         assertEquals(keep, jdbc.queryForObject("SELECT referrer_id FROM referrals WHERE referral_id = ?", UUID.class, descendant));
+    }
+
+    @Test
+    void referralDashboardAndPendingWithdrawalsAreScopedToTheAuthenticatedAccount() throws Exception {
+        when(clock.instant()).thenReturn(Instant.now());
+        var owner = accounts.saveAndFlush(Account.builder().build());
+        var member = accounts.saveAndFlush(Account.builder().build());
+        verifiedWebUser(owner.getId(), "owner@example.com");
+        verifiedWebUser(member.getId(), "member@example.com");
+        var auth = authorization("owner@example.com");
+        var other = authorization("member@example.com");
+        String path = "/api/me/withdrawals";
+        mvc.perform(get("/api/me/referrals")).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).param("status", "IN_PROGRESS")).andExpect(status().isUnauthorized());
+        mvc.perform(postJson("/api/me/referrals/codes", Map.of("code", "friends")).header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.code").value("FRIENDS"));
+        jdbc.update("INSERT INTO referrals(referrer_id, referral_id) VALUES (?, ?)", owner.getId(), member.getId());
+        balances.credit(tg.configshop.model.TopUp.builder().account(owner).value(3000L)
+                .topUpSource(tg.configshop.constants.TopUpSource.REFERRAL).referral(member).build());
+        mvc.perform(get("/api/me/referrals").header(HttpHeaders.AUTHORIZATION, auth)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.levels.length()").value(3)).andExpect(jsonPath("$.levels[0].count").value(1))
+                .andExpect(jsonPath("$.levels[0].earned").value(3000)).andExpect(jsonPath("$.availableAmount").value(3000))
+                .andExpect(jsonPath("$.codes[0].activations").value(0))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString(member.getId().toString()))));
+
+        var mapper = new ObjectMapper();
+        var request = new LinkedHashMap<String, Object>();
+        request.put("requestId", UUID.randomUUID().toString());
+        request.put("amount", 1000);
+        request.put("wallet", "T" + "1".repeat(33));
+        var ids = new java.util.ArrayList<String>();
+        for (int i = 0; i < 3; i++) {
+            if (i == 2) request.put("requestId", UUID.randomUUID().toString());
+            var response = mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, auth)
+                            .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                    .andExpect(jsonPath("$.requisites").doesNotExist()).andReturn().getResponse();
+            ids.add(mapper.readTree(response.getContentAsString()).get("id").asText());
+        }
+        assertEquals(ids.getFirst(), ids.get(1));
+        assertEquals(1000, balances.balance(owner.getId()));
+        mvc.perform(get(path).param("status", "IN_PROGRESS").header(HttpHeaders.AUTHORIZATION, other))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(path).param("status", "IN_PROGRESS").header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        withdrawals.approveWithdrawal(ids.getFirst());
+        mvc.perform(get(path).param("status", "IN_PROGRESS").header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(ids.getLast()));
+        withdrawals.rejectWithdrawal(ids.getLast());
+        mvc.perform(get(path).param("status", "IN_PROGRESS").header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(jsonPath("$.length()").value(0));
+        assertEquals(2000, balances.balance(owner.getId()));
+        mvc.perform(get("/api/me/operations").header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(jsonPath("$.items[0].type").value("WITHDRAWAL_REJECT"))
+                .andExpect(jsonPath("$.items[0].withdrawalId").value(ids.getLast()));
+    }
+
+    @Test
+    void telegramStartActivatesOnlyAfterConsentAndIgnoresOldNumericLinks() throws Exception {
+        var owner = accounts.saveAndFlush(Account.builder().build());
+        referrals.createReferralCode(owner.getId(), "FRIENDS");
+        var user = new User(42L, "Test", false);
+        var message = mock(Message.class);
+        when(message.getFrom()).thenReturn(user);
+        when(message.getChatId()).thenReturn(42L);
+        when(message.hasText()).thenReturn(true);
+        when(message.getText()).thenReturn("/start FRIENDS");
+        var panelUser = RemnawaveUserResponse.builder().id(987L).uuid("tg-uuid").shortUuid("tg-short")
+                .expireAt(Instant.now().plusSeconds(432000)).build();
+        when(remote.createBasicUser("42", 42L)).thenAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            return panelUser;
+        });
+        when(remote.getUser(any())).thenReturn(panelUser);
+        messageHandler.answerMessage(message, telegram);
+        var sent = ArgumentCaptor.forClass(SendMessage.class);
+        verify(telegram).execute(sent.capture());
+        var buttons = (org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup) sent.getValue().getReplyMarkup();
+        String consent = buttons.getKeyboard().getFirst().getFirst().getCallbackData();
+        assertTrue(consent.endsWith(":FRIENDS"));
+        assertEquals(0, referralRepository.count());
+        assertEquals(0, subscriptions.count());
+        var query = new CallbackQuery();
+        query.setFrom(user);
+        query.setMessage(message);
+        query.setData(consent);
+        callbackHandler.processCallbackQuery(query, telegram);
+        callbackHandler.processCallbackQuery(query, telegram);
+        when(message.getText()).thenReturn("/start 7654321");
+        messageHandler.answerMessage(message, telegram);
+        verify(telegram, times(3)).execute(sent.capture());
+        assertEquals(1, sent.getAllValues().stream().filter(m -> m.getText().contains("реферальный промокод")).count());
+        assertEquals(1, referralRepository.count());
+        assertEquals(1, subscriptions.count());
+        assertEquals(15, jdbc.queryForObject("SELECT days FROM subscription_changes", Integer.class));
+        assertEquals(owner.getId(), referrals.getReferrerId(telegramUsers.accountId(42L)).orElseThrow());
     }
 
     @Test

@@ -70,6 +70,15 @@ public class CryptoWithdrawWalletInputStage implements DialogStage {
             return;
         }
 
+        if (!tg.configshop.services.WithdrawalService.validWallet(walletAddress)) {
+            try {
+                telegramClient.execute(SendMessage.builder().chatId(chatId)
+                        .text("Проверьте адрес USDT TRC20 и отправьте его ещё раз.").build());
+            } catch (Exception e) {
+                log.warn("Failed to send wallet validation message", e);
+            }
+            return;
+        }
         context.setRequisites(walletAddress);
         userStateRepository.putWithdrawalContext(userId, context);
 

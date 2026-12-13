@@ -11,6 +11,7 @@ import {
 import { ApiError, setSession, withSessionLock } from './api/http';
 import { AuthCard, ErrorAlert } from './auth';
 import { initialAccessId, loadRenewalDrafts, RenewalDialog, storeRenewalDrafts, type RenewalDraft } from './renewal';
+import { Referrals } from './referrals';
 import { PromoCodeAction } from './promo-code';
 import { TopUpAction } from './top-up';
 import { TrafficPurchaseAction } from './traffic-purchase';
@@ -187,6 +188,7 @@ function DashboardView({ account }: { account: Dashboard }) {
         <PromoCodeAction subscriptionId={subscription?.id} />
       </Stack>
     </Paper>
+    <Referrals accountId={account.accountId} balance={account.balance} />
     {purchaseTargets.map((id, index) => drafts[id] && (
       <RenewalDialog key={id} id={id} balance={account.balance} draft={drafts[id]}
         title={id === initialAccessId ? 'Покупка доступа' : account.subscriptions.length > 1

@@ -81,7 +81,7 @@ public class WithdrawalCreatedListener {
                 user.getId(), name, user.getId(),
                 wd.getAmount(),
                 type,
-                wd.getRequisites(),
+                StringUtil.getSafeHtmlString(wd.getRequisites()),
                 statusIcon
         );
     }

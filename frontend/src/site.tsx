@@ -2,6 +2,7 @@ import { ActionIcon, Button, Menu } from '@mantine/core';
 import { ArrowRight, CalendarClock, Menu as MenuIcon, Send, Smartphone } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { saveDraft } from './referral-storage';
 import { useGetMe } from './api/generated/configShop';
 import { restoreSession, useSession } from './api/http';
 import logoUrl from './assets/logo-snowflake.svg?no-inline';
@@ -37,6 +38,11 @@ export function Layout() {
   const profile = useGetMe({ query: { enabled: signedIn } });
   const admin = signedIn && profile.isSuccess && profile.data.admin;
   const view = pathname === '/dashboard' ? new URLSearchParams(search).get('view') : null;
+
+  useEffect(() => {
+    const code = new URLSearchParams(search).get('ref');
+    if ((pathname === '/' || pathname === '/register') && code !== null) saveDraft(code.slice(0, 255));
+  }, [pathname, search]);
 
   useEffect(() => { void restoreSession().catch(() => undefined); }, []);
   useEffect(() => {

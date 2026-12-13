@@ -13,13 +13,13 @@ const labels: Record<OperationHistoryItem['type'], string> = {
   ADMIN: 'Корректировка баланса',
   TOP_UP_REFERRAL: 'Реферальное начисление',
   TOP_UP_PROMO_CODE: 'Начисление по промокоду',
-  WITHDRAWAL: 'Вывод средств',
+  WITHDRAWAL: 'Заявка на вывод',
   WITHDRAWAL_REJECT: 'Возврат отклонённого вывода',
 };
 
 const withdrawalLabels = {
-  REJECTED: 'Отклонён',
-  DONE: 'Выполнен',
+  REJECTED: 'Отклонена',
+  DONE: 'Выполнена',
   IN_PROGRESS: 'В обработке',
 };
 const money = new Intl.NumberFormat('ru-RU', {
@@ -48,6 +48,9 @@ export function OperationRows({ items }: { items: OperationHistoryItem[] }) {
             <time dateTime={operation.createdAt}>{date.format(new Date(operation.createdAt))}</time>
             {description && <> · {description}</>}
           </Text>
+          {operation.withdrawalId && <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+            № {operation.withdrawalId}
+          </Text>}
         </div>
         <Text fw={700} className="history-amount" c={operation.amount > 0 ? 'teal.9' : undefined}>
           {money.format(operation.amount)}

@@ -29,6 +29,7 @@ public class Withdrawal {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
+    private UUID requestId;
     @ManyToOne
     private Account account;
     @Builder.Default

@@ -10,7 +10,8 @@ import tg.configshop.telegram.commands.Command;
 import tg.configshop.constants.CommandName;
 import tg.configshop.telegram.dto.BotMessageParams;
 import tg.configshop.telegram.message_body.StartCommandBody;
-import tg.configshop.util.MessageUtils;
+import tg.configshop.telegram.TelegramPromo;
+import tg.configshop.telegram.TelegramRegistrationService;
 import tg.configshop.services.PaymentService;
 import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.message_body.TopUpMessage;
@@ -25,6 +26,8 @@ public class StartCommand implements Command {
     private final StartCommandBody startCommandBody;
     private final TelegramUserService users;
     private final PaymentService payments;
+    private final TelegramPromo promo;
+    private final TelegramRegistrationService registration;
 
     @Override
     public CommandName getCommand() {
@@ -34,9 +37,17 @@ public class StartCommand implements Command {
     @Override
     public void handleCommand(Message message, TelegramClient telegramClient) {
         String[] parts = message.getText().split("\\s+", 2);
-        BotMessageParams params = parts.length == 2 && parts[1].startsWith(TopUpMessage.START_PREFIX)
-                ? paymentStatus(message.getFrom().getId(), parts[1].substring(TopUpMessage.START_PREFIX.length()))
-                : startCommandBody.getMessage(message.getFrom(), MessageUtils.getReferrerId(message));
+        String code = parts.length == 2 ? parts[1].trim() : null;
+        long userId = message.getFrom().getId();
+        BotMessageParams params;
+        if (code != null && code.startsWith(TopUpMessage.START_PREFIX)) {
+            params = paymentStatus(userId, code.substring(TopUpMessage.START_PREFIX.length()));
+        } else {
+            if (code != null && !code.isBlank() && registration.isRegistered(userId)) {
+                promo.activate(userId, message.getChatId(), code, true, telegramClient);
+            }
+            params = startCommandBody.getMessage(message.getFrom(), code);
+        }
         SendMessage sendMessage = SendMessage
                 .builder()
                 .chatId(message.getChatId())

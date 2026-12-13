@@ -8,6 +8,7 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import tg.configshop.constants.CallbackName;
 import tg.configshop.telegram.TelegramRegistrationService;
+import tg.configshop.telegram.TelegramPromo;
 import tg.configshop.telegram.callbacks.Callback;
 import tg.configshop.telegram.dto.BotMessageParams;
 import tg.configshop.telegram.message_body.StartCommandBody;
@@ -17,6 +18,7 @@ import tg.configshop.telegram.message_body.StartCommandBody;
 public class DocsConfirmCallback implements Callback {
     private final TelegramRegistrationService registrationService;
     private final StartCommandBody startCommandBody;
+    private final TelegramPromo promo;
     @Override
     public CallbackName getCallback() {
         return CallbackName.DOCS_CONFIRM;
@@ -24,12 +26,13 @@ public class DocsConfirmCallback implements Callback {
 
     @Override
     public void processCallback(CallbackQuery callbackQuery, TelegramClient telegramClient) {
-        Long referrerId = null;
-        if (callbackQuery.getData().contains(":")) {
-            referrerId = Long.parseLong(callbackQuery.getData().split(":")[1]);
+        var user = callbackQuery.getFrom();
+        String[] parts = callbackQuery.getData().split(":", 2);
+        var created = registrationService.registerUser(user);
+        if (created.isPresent() && parts.length == 2) {
+            promo.activate(user.getId(), callbackQuery.getMessage().getChatId(), parts[1], true, telegramClient);
         }
-        registrationService.registerUser(callbackQuery.getFrom(), referrerId);
-        BotMessageParams botMessageParams = startCommandBody.getMessage(callbackQuery.getFrom(), referrerId);
+        BotMessageParams botMessageParams = startCommandBody.getMessage(user, null);
         EditMessageText editMessageText = EditMessageText
                 .builder()
                 .text(botMessageParams.text())

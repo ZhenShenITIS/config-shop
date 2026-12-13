@@ -1,14 +1,19 @@
 package tg.configshop.repositories;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import tg.configshop.constants.WithdrawalStatus;
 import tg.configshop.model.Withdrawal;
+
 import java.util.*;
-import jakarta.persistence.LockModeType;
-import org.springframework.data.jpa.repository.Lock;
 
 public interface WithdrawalRepository extends JpaRepository<Withdrawal, UUID> {
+    Optional<Withdrawal> findByAccount_IdAndRequestId(UUID accountId, UUID requestId);
+    List<Withdrawal> findByAccount_IdAndStatusOrderByCreatedAtDesc(UUID accountId, WithdrawalStatus status);
+
     @Query("""
     SELECT COALESCE(SUM(w.amount), 0)
     FROM Withdrawal w

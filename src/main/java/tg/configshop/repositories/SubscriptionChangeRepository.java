@@ -14,6 +14,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface SubscriptionChangeRepository extends JpaRepository<SubscriptionChange, UUID> {
+    @Query("select p.isReferral from PromoCode p where p.id = :promoCodeId")
+    boolean isReferral(UUID promoCodeId);
+
     boolean existsBySubscriptionIdAndStatusIn(UUID subscriptionId, Collection<SubscriptionChangeStatus> statuses);
 
     @Modifying

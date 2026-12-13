@@ -72,14 +72,7 @@ public class PaymentConfirmedListener {
                     }
                     createAndSaveTopUp(referrer, buyer, reward, event.paymentId(), (short) level);
 
-                    eventPublisher.publishEvent(new ReferralRewardEvent(
-                            referrerId,
-                            buyerAccountId,
-                            reward,
-                            level,
-                            purchaseAmount,
-                            percentage
-                    ));
+                    eventPublisher.publishEvent(new ReferralRewardEvent(referrerId, reward, level));
                 }
             }
             currentAccountId = referrerId;

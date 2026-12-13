@@ -12,12 +12,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tg.configshop.model.EmailConfirmation;
 import tg.configshop.model.WebUser;
 import tg.configshop.repositories.EmailConfirmationRepository;
-import tg.configshop.repositories.PromoCodeRepository;
 import tg.configshop.repositories.RemnawaveSubscriptionRepository;
 import tg.configshop.repositories.WebUserRepository;
 import tg.configshop.services.AccountService;
-import tg.configshop.services.ReferralService;
-import tg.configshop.services.RegistrationService;
+import tg.configshop.services.TrialRegistrationService;
 import tg.configshop.web.WebTokens;
 import tg.configshop.web.dto.ConfirmEmailResponse;
 import tg.configshop.web.dto.RegisterRequest;
@@ -35,11 +33,9 @@ import java.util.UUID;
 public class WebRegistrationService {
     private final WebUserRepository users;
     private final EmailConfirmationRepository confirmations;
-    private final PromoCodeRepository promoCodes;
     private final RemnawaveSubscriptionRepository subscriptions;
     private final AccountService accounts;
-    private final ReferralService referrals;
-    private final RegistrationService registration;
+    private final TrialRegistrationService trials;
     private final PasswordEncoder passwordEncoder;
     private final WebAuthMailService mail;
     private final TransactionTemplate transactions;
@@ -51,20 +47,19 @@ public class WebRegistrationService {
         try {
             delivery = transactions.execute(status -> {
                 if (users.findByEmailIgnoreCase(request.email()).isPresent()) throw WebAuthException.emailTaken();
-                UUID referrerId = resolveReferrer(request.referralCode());
                 var user = users.saveAndFlush(WebUser.builder().accountId(accounts.createAccount())
                         .email(request.email()).passwordHash(passwordHash).createdAt(clock.instant())
                         .updatedAt(clock.instant()).build());
-                return issueConfirmation(user, referrerId, clock.instant());
+                return issueConfirmation(user, clock.instant());
             });
         } catch (DataIntegrityViolationException e) {
             if (users.findByEmailIgnoreCase(request.email()).isPresent()) throw WebAuthException.emailTaken();
             throw e;
         }
-        mail.send(delivery.webUserId(), delivery.email(), delivery.token());
+        mail.send(delivery.webUserId(), delivery.email(), delivery.token(), request.referralCode());
     }
 
-    public void resend(String email) {
+    public void resend(String email, String referralCode) {
         Delivery delivery = transactions.execute(status -> {
             var found = users.findByEmailWithLock(email);
             if (found.isEmpty()) return null;
@@ -75,14 +70,13 @@ public class WebRegistrationService {
             if (previous.isPresent() && now.isBefore(previous.get().getCreatedAt().plusSeconds(60))) {
                 throw WebAuthException.confirmationCooldown();
             }
-            UUID referrerId = previous.map(EmailConfirmation::getReferrerAccountId).orElse(null);
             confirmations.deleteForUser(user.getId());
-            return issueConfirmation(user, referrerId, now);
+            return issueConfirmation(user, now);
         });
-        if (delivery != null) mail.send(delivery.webUserId(), delivery.email(), delivery.token());
+        if (delivery != null) mail.send(delivery.webUserId(), delivery.email(), delivery.token(), referralCode);
     }
 
-    public ConfirmEmailResponse confirm(String token) {
+    public ConfirmEmailResponse confirm(String token, String referralCode) {
         String tokenHash = WebTokens.hash(token);
         UUID userId = confirmations.findWebUserIdByTokenHash(tokenHash)
                 .orElseThrow(WebAuthException::invalidConfirmationToken);
@@ -100,42 +94,41 @@ public class WebRegistrationService {
             user.setEmailVerifiedAt(now);
             user.setUpdatedAt(now);
             confirmation.setUsedAt(now);
-            if (confirmation.getReferrerAccountId() != null) {
-                referrals.createReferral(confirmation.getReferrerAccountId(), user.getAccountId());
-            }
-            referrals.createReferralCode(user.getAccountId());
             return new Confirmation(user.getId(), user.getAccountId(), true);
         });
 
         boolean trialCreated;
+        String promoMessage = null;
         if (result.firstConfirmation()) {
             try {
-                registration.createTrialSubscription(result.accountId());
+                promoMessage = switch (trials.start(result.accountId(), referralCode)) {
+                    case NONE -> null;
+                    case APPLIED -> "Реферальный промокод применён. Добавлено 15 дней.";
+                    case PENDING -> "Реферальный промокод принят. К подписке добавим 15 дней.";
+                    case MANUAL_REVIEW -> "Продление требует проверки. Обратитесь в поддержку.";
+                    case REJECTED -> "Не удалось применить код. Проверьте его и введите в личном кабинете.";
+                };
                 trialCreated = true;
             } catch (RuntimeException e) {
                 log.error("Trial subscription creation failed for account {}, web user {}",
                         result.accountId(), result.webUserId(), e);
                 trialCreated = false;
+                if (referralCode != null && !referralCode.isBlank()) {
+                    promoMessage = "Код не использован. Введите его в кабинете после получения доступа.";
+                }
             }
         } else {
             trialCreated = subscriptions.existsByAccount_Id(result.accountId());
         }
         return new ConfirmEmailResponse(true, trialCreated, result.accountId(), trialCreated
                 ? "Почта подтверждена. Пробный доступ уже в личном кабинете."
-                : "Почта подтверждена. Пробный доступ пока недоступен. Вы можете купить доступ в личном кабинете.");
+                : "Почта подтверждена. Пробный доступ пока недоступен. Вы можете купить доступ в личном кабинете.", promoMessage);
     }
 
-    private UUID resolveReferrer(String code) {
-        if (code == null || code.isBlank()) return null;
-        var promo = promoCodes.findByCodeIgnoreCase(code).orElseThrow(this::invalidReferral);
-        if (!Boolean.TRUE.equals(promo.getIsReferral()) || promo.getReferrer() == null) throw invalidReferral();
-        return promo.getReferrer().getId();
-    }
-
-    private Delivery issueConfirmation(WebUser user, UUID referrerId, Instant now) {
+    private Delivery issueConfirmation(WebUser user, Instant now) {
         String token = WebTokens.generate();
         confirmations.saveAndFlush(EmailConfirmation.builder().webUserId(user.getId()).tokenHash(WebTokens.hash(token))
-                .referrerAccountId(referrerId).createdAt(now).expiresAt(now.plus(Duration.ofHours(24))).build());
+                .createdAt(now).expiresAt(now.plus(Duration.ofHours(24))).build());
         return new Delivery(user.getId(), user.getEmail(), token);
     }
 
@@ -145,11 +138,6 @@ public class WebRegistrationService {
                     "Пароль должен занимать не более 72 байт UTF-8.");
         }
         return passwordEncoder.encode(password);
-    }
-
-    private WebAuthException invalidReferral() {
-        return new WebAuthException(HttpStatus.BAD_REQUEST, "invalid_referral_code",
-                "Реферальный код не найден.");
     }
 
     private record Delivery(UUID webUserId, String email, String token) { }

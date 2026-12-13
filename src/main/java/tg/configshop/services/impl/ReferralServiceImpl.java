@@ -1,80 +1,87 @@
 package tg.configshop.services.impl;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tg.configshop.constants.TopUpSource;
-import tg.configshop.dto.ReferralWithProfitAndLevel;
-import tg.configshop.events.ReferralCreatedEvent;
-import tg.configshop.exceptions.promocode.*;
+import tg.configshop.dto.ReferralOverview;
+import tg.configshop.exceptions.promocode.PromoCodeAlreadyExistException;
+import tg.configshop.exceptions.promocode.TooManyReferralPromoException;
 import tg.configshop.model.PromoCode;
-import tg.configshop.model.Referral;
 import tg.configshop.repositories.*;
 import tg.configshop.services.BalanceService;
 import tg.configshop.services.ReferralService;
-import java.util.*;
+import tg.configshop.util.StringUtil;
 
-@Service @RequiredArgsConstructor
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
 public class ReferralServiceImpl implements ReferralService {
-    private final ReferralRepository referralRepository;
+    private final ReferralRepository referrals;
     private final AccountRepository accounts;
-    private final PromoCodeRepository promoCodeRepository;
-    private final TopUpRepository topUpRepository;
-    private final ApplicationEventPublisher eventPublisher;
-    private final PromoCodeUseRepository promoCodeUseRepository;
-    private final WithdrawalRepository withdrawalRepository;
-    private final BalanceService balanceService;
+    private final PromoCodeRepository codes;
+    private final TopUpRepository topUps;
+    private final WithdrawalRepository withdrawals;
+    private final BalanceService balance;
 
-    @Override @Transactional
-    public void createReferral(UUID referrerAccountId, UUID referralAccountId) {
-        var referral = accounts.findByIdWithLock(referralAccountId).orElseThrow();
-        var referrer = accounts.findById(referrerAccountId).orElseThrow();
-        if (referrerAccountId.equals(referralAccountId)) throw new SelfReferralException();
-        if (referralRepository.isAccountAncestorOf(referralAccountId, referrerAccountId)) throw new CyclicReferralException();
-        if (referralRepository.findByReferral_Id(referralAccountId).isEmpty()) {
-            referralRepository.save(Referral.builder().referrer(referrer).referral(referral).build());
-            eventPublisher.publishEvent(new ReferralCreatedEvent(referrerAccountId, referralAccountId));
-        }
+    @Override
+    @Transactional
+    public void createReferralCode(UUID accountId) {
+        create(accountId, "REF_" + UUID.randomUUID().toString().substring(0, 13).toUpperCase(Locale.ROOT), true);
     }
-    @Override @Transactional
-    public void createReferralCode(UUID accountId) { createReferralCode(accountId, "REF_" + accountId.toString().replace("-", "")); }
 
-    @Override @Transactional
-    public void createReferralCode(UUID accountId, String code) {
-        var account = accounts.findByIdWithLock(accountId).orElseThrow();
-        var existing = promoCodeRepository.findByCode(code);
-        if (existing.isPresent()) {
-            if (!Boolean.TRUE.equals(existing.get().getIsReferral()) || existing.get().getReferrer() == null
-                    || !accountId.equals(existing.get().getReferrer().getId())) throw new PromoCodeAlreadyExistException();
-            return;
+    @Override
+    @Transactional
+    public String createReferralCode(UUID accountId, String rawCode) {
+        String code = rawCode.trim().toUpperCase(Locale.ROOT);
+        StringUtil.validateCodeFormat(code);
+        return create(accountId, code, false);
+    }
+
+    private String create(UUID accountId, String code, boolean automatic) {
+        var owner = accounts.findByIdWithLock(accountId).orElseThrow();
+        var existing = codes.findCodesByReferrer(owner);
+        if (automatic && !existing.isEmpty()) return existing.getFirst();
+        if (existing.size() >= 10) throw new TooManyReferralPromoException();
+        try {
+            codes.saveAndFlush(PromoCode.builder().code(code).isReferral(true).referrer(owner)
+                    .accessDays(15).maxUses(automatic ? 1000 : 10000).build());
+        } catch (DataIntegrityViolationException e) {
+            throw new PromoCodeAlreadyExistException();
         }
-        promoCodeRepository.save(PromoCode.builder().code(code).isReferral(true).amount(100L)
-                .maxUses(1000).referrer(account).build());
+        return code;
     }
-    @Override public int getAllReferralCount(UUID accountId) { return referralRepository.countReferralsByReferrer_Id(accountId); }
-    @Override public long getAllProfit(UUID accountId) { return topUpRepository.getSumByAccountIdAndSource(accountId, TopUpSource.REFERRAL); }
-    @Override @Transactional(readOnly = true)
-    public List<String> getReferralPromoCodes(UUID accountId) {
-        return promoCodeRepository.findCodesByReferrer(accounts.findById(accountId).orElseThrow());
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ReferralOverview getOverview(UUID accountId) {
+        var owner = accounts.findById(accountId).orElseThrow();
+        var levels = referrals.totals(accountId).stream().map(t ->
+                new ReferralOverview.Level(t.getLvl(), t.getMembers(), t.getEarned(), switch (t.getLvl()) {
+                    case 1 -> owner.getReferralPercentage1lvl();
+                    case 2 -> owner.getReferralPercentage2lvl();
+                    case 3 -> owner.getReferralPercentage3lvl();
+                    default -> throw new IllegalStateException("Unknown referral level");
+                })).toList();
+        return new ReferralOverview(levels, codes.activationCounts(accountId), getAvailableSumToWithdraw(accountId));
     }
-    @Override public Long getAvailableSumToWithdraw(UUID accountId) {
-        long earned = getAllProfit(accountId);
-        long consumed = withdrawalRepository.sumConsumedReferralBalance(accountId);
-        return Math.max(0, Math.min(Math.max(0, earned - consumed), balanceService.balance(accountId)));
+
+    @Override
+    @Transactional(readOnly = true)
+    public long getAvailableSumToWithdraw(UUID accountId) {
+        long earned = topUps.getSumByAccountIdAndSource(accountId, TopUpSource.REFERRAL);
+        long consumed = withdrawals.sumConsumedReferralBalance(accountId);
+        return Math.max(0, Math.min(earned - consumed, balance.balance(accountId)));
     }
-    @Override @Transactional(readOnly = true)
-    public Page<ReferralWithProfitAndLevel> getReferralsWithProfitAndLevel(UUID accountId, int pageNumber, int pageSize) {
-        if (pageSize < 1 || pageSize > 100) throw new IllegalArgumentException("Invalid page size");
-        return referralRepository.findReferralsProjection(accountId, PageRequest.of(pageNumber, pageSize))
-                .map(v -> new ReferralWithProfitAndLevel(v.getAccountId(), v.getProfit(), v.getReferredAt(), v.getLvl()));
-    }
-    @Override @Transactional(readOnly = true)
-    public Optional<String> getUsedPromo(UUID accountId) { return promoCodeUseRepository.findReferralPromoUse(accountId).map(PromoCode::getCode); }
-    @Override @Transactional(readOnly = true)
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<UUID> getReferrerId(UUID accountId) {
-        return referralRepository.findByReferral_Id(accountId).map(r -> r.getReferrer().getId());
+        return referrals.findByReferral_Id(accountId).map(r -> r.getReferrer().getId());
     }
 }

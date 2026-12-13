@@ -13,10 +13,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tg.configshop.dto.PromoActivation;
+import tg.configshop.exceptions.promocode.CyclicReferralException;
 import tg.configshop.exceptions.promocode.PromoCodeAlreadyUsedException;
 import tg.configshop.exceptions.promocode.PromoCodeEndedException;
 import tg.configshop.exceptions.promocode.PromoCodeNotFoundException;
 import tg.configshop.exceptions.promocode.PromoSubscriptionRequiredException;
+import tg.configshop.exceptions.promocode.ReferralPromoCodeAlreadyUsedException;
+import tg.configshop.exceptions.promocode.SelfReferralException;
 import tg.configshop.exceptions.subscription.SubscriptionAccessException;
 import tg.configshop.exceptions.subscription.SubscriptionChangeInProgressException;
 import tg.configshop.services.PromoCodeService;
@@ -34,12 +37,18 @@ public class WebPromoCodeController {
     @PostMapping
     public ActivationResponse activate(@AuthenticationPrincipal WebPrincipal user, @Valid @RequestBody ActivateRequest request) {
         try {
-            return switch (promoCodes.activateRegularPromoCode(request.code(), user.accountId(), request.subscriptionId())) {
+            return switch (promoCodes.activatePromoCode(request.code(), user.accountId(), request.subscriptionId())) {
                 case PromoActivation.Balance result ->
                         new ActivationResponse(Reward.BALANCE, PromoActivation.AccessDays.Status.APPLIED,
-                                result.amount(), null, null, null);
+                                result.amount(), null, null, null, false);
                 case PromoActivation.AccessDays result -> response(result);
             };
+        } catch (SelfReferralException e) {
+            throw new WebAuthException(HttpStatus.CONFLICT, "self_referral", "Нельзя использовать собственный код.");
+        } catch (CyclicReferralException e) {
+            throw new WebAuthException(HttpStatus.CONFLICT, "cyclic_referral", "Этот код создаёт цикл приглашений.");
+        } catch (ReferralPromoCodeAlreadyUsedException e) {
+            throw new WebAuthException(HttpStatus.CONFLICT, "already_referred", "У вас уже есть пригласивший.");
         } catch (PromoCodeNotFoundException e) {
             throw new WebAuthException(HttpStatus.NOT_FOUND, "promo_not_found", "Промокод не найден.");
         } catch (PromoSubscriptionRequiredException e) {
@@ -48,7 +57,7 @@ public class WebPromoCodeController {
         } catch (PromoCodeAlreadyUsedException e) {
             throw new WebAuthException(HttpStatus.CONFLICT, "promo_already_used", "Вы уже использовали этот промокод.");
         } catch (PromoCodeEndedException e) {
-            throw new WebAuthException(HttpStatus.CONFLICT, "promo_ended", "Лимит активаций промокода исчерпан.");
+            throw new WebAuthException(HttpStatus.CONFLICT, "promo_ended", "Промокод недоступен или исчерпан лимит активаций.");
         } catch (SubscriptionAccessException e) {
             throw new WebAuthException(HttpStatus.NOT_FOUND, "subscription_not_found", "Подписка не найдена.");
         } catch (SubscriptionChangeInProgressException e) {
@@ -70,7 +79,7 @@ public class WebPromoCodeController {
 
     private static ActivationResponse response(PromoActivation.AccessDays result) {
         return new ActivationResponse(Reward.ACCESS_DAYS, result.status(), null, result.days(), result.operationId(),
-                result.subscriptionId());
+                result.subscriptionId(), result.referral());
     }
 
     public record ActivateRequest(@NotBlank @Size(max = 255) String code, UUID subscriptionId) {}
@@ -78,5 +87,5 @@ public class WebPromoCodeController {
     public enum Reward { BALANCE, ACCESS_DAYS }
 
     public record ActivationResponse(Reward reward, PromoActivation.AccessDays.Status status, Long amount, Integer days,
-                                     UUID operationId, UUID subscriptionId) {}
+                                     UUID operationId, UUID subscriptionId, boolean referral) {}
 }

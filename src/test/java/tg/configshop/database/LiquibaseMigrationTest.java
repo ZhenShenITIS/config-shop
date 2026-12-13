@@ -58,7 +58,7 @@ class LiquibaseMigrationTest {
                 SELECT count(*) FROM pg_tables WHERE schemaname = 'public'
                 AND tablename NOT IN ('databasechangelog', 'databasechangeloglock')
                 """, Integer.class));
-        assertEquals(16, jdbc.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class));
+        assertEquals(17, jdbc.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM bot_users", Integer.class));
         jdbc.update("INSERT INTO promo_codes (code, access_days) VALUES ('DAYS', 7)");
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
@@ -83,7 +83,7 @@ class LiquibaseMigrationTest {
             liquibase.update(new Contexts(), new LabelExpression());
         }
 
-        assertEquals(16, jdbc.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class));
+        assertEquals(17, jdbc.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class));
         assertEquals("db/changelog/changes/001-initial-schema.sql",
                 jdbc.queryForObject("SELECT filename FROM databasechangelog WHERE id='001-initial-schema'", String.class));
         assertEquals(100L, jdbc.queryForObject("SELECT amount FROM promo_codes", Long.class));
@@ -143,6 +143,37 @@ class LiquibaseMigrationTest {
     }
 
     @Test
+    void migratesReferralRewardsWithoutReplayingExistingUses() throws Exception {
+        try (Liquibase lb = liquibase(MASTER)) {
+            lb.update(16, new Contexts(), new LabelExpression());
+        }
+        UUID owner = jdbc.queryForObject("INSERT INTO accounts DEFAULT VALUES RETURNING id", UUID.class);
+        UUID member = jdbc.queryForObject("INSERT INTO accounts DEFAULT VALUES RETURNING id", UUID.class);
+        UUID code = jdbc.queryForObject("""
+                INSERT INTO promo_codes(code, amount, current_uses, max_uses, is_referral, referrer_id)
+                VALUES ('REF_abc', 100, 1, 10, true, ?) RETURNING id
+                """, UUID.class, owner);
+        jdbc.update("INSERT INTO promo_code_uses(account_id, promo_code_id) VALUES (?, ?)", member, code);
+        jdbc.update("INSERT INTO referrals(referrer_id, referral_id) VALUES (?, ?)", owner, member);
+        jdbc.update("INSERT INTO promo_codes(code, amount) VALUES ('REGULAR', 100)");
+        try (Liquibase lb = liquibase(MASTER)) {
+            lb.update(new Contexts(), new LabelExpression());
+        }
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM promo_codes WHERE id=? AND referrer_id=? AND access_days=15
+                AND amount IS NULL AND current_uses=1 AND max_uses=10
+                """, Integer.class, code, owner));
+        assertEquals(100L, jdbc.queryForObject("SELECT amount FROM promo_codes WHERE code='REGULAR'", Long.class));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM promo_code_uses", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM referrals", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM subscription_changes", Integer.class));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "INSERT INTO promo_codes(code, amount) VALUES ('ref_ABC', 100)"));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "UPDATE promo_codes SET access_days = 7 WHERE is_referral"));
+    }
+
+    @Test
     void upgradesExistingWebProfilesAndEnforcesConfirmationConstraints() throws Exception {
         try (Liquibase lb = liquibase(MASTER)) {
             lb.update(4, new Contexts(), new LabelExpression());
@@ -155,17 +186,17 @@ class LiquibaseMigrationTest {
         }
         assertEquals(accountId, jdbc.queryForObject("SELECT account_id FROM web_users WHERE id=?", UUID.class, userId));
         UUID confirmationId = jdbc.queryForObject("""
-                INSERT INTO email_confirmations(web_user_id,token_hash,referrer_account_id,expires_at)
-                VALUES(?,?,?,now()+interval '1 day') RETURNING id
-                """, UUID.class, userId, "a".repeat(64), accountId);
+                INSERT INTO email_confirmations(web_user_id,token_hash,expires_at)
+                VALUES(?,?,now()+interval '1 day') RETURNING id
+                """, UUID.class, userId, "a".repeat(64));
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("""
                 INSERT INTO email_confirmations(web_user_id,token_hash,expires_at)
                 VALUES(?,?,now()+interval '1 day')
                 """, userId, "a".repeat(64)));
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "UPDATE email_confirmations SET web_user_id=? WHERE id=?", UUID.randomUUID(), confirmationId));
-        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
-                "UPDATE email_confirmations SET referrer_account_id=? WHERE id=?", UUID.randomUUID(), confirmationId));
+        assertEquals(0, jdbc.queryForObject("select count(*) from information_schema.columns " +
+                "where table_name = 'email_confirmations' and column_name = 'referrer_account_id'", Integer.class));
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "UPDATE email_confirmations SET expires_at=created_at WHERE id=?", confirmationId));
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
@@ -289,6 +320,17 @@ class LiquibaseMigrationTest {
                 group by u.id,u.balance having coalesce(sum(l.amount),0)<>u.balance
             ) differences
             """, Integer.class));
+        System.out.println("Legacy referral earnings outside the current three levels (RUB): " + jdbc.queryForObject("""
+                WITH RECURSIVE tree(owner, member, lvl) AS (
+                    SELECT referrer_id, referral_id, 1 FROM referrals
+                    UNION ALL
+                    SELECT t.owner, r.referral_id, t.lvl + 1 FROM tree t JOIN referrals r ON r.referrer_id=t.member
+                    WHERE t.lvl < 3
+                )
+                SELECT coalesce(sum(u.value),0) FROM top_ups u WHERE u.top_up_source='REFERRAL'
+                    AND u.referral_level IS NULL AND NOT EXISTS (
+                        SELECT 1 FROM tree t WHERE t.owner=u.account_id AND t.member=u.referral_id)
+                """, Long.class));
         System.out.println("Migration rehearsal: accounts=" + jdbc.queryForObject("select count(*) from accounts", Long.class)
                 + ", corrections=" + jdbc.queryForObject("select count(*) from top_ups where reason='MIGRATION_BALANCE_ALIGNMENT'", Long.class)
                 + ", manual_payments=" + jdbc.queryForObject("select count(*) from migration_report where reason='UNRESOLVED_OWNER_MANUAL_REVIEW'", Long.class));

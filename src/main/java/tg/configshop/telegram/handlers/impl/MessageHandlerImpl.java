@@ -36,7 +36,10 @@ public class MessageHandlerImpl implements MessageHandler {
     }
 
     private void dispatch(Message message, TelegramClient telegramClient) {
-        if (message.hasText() && message.getText().startsWith("/start " + TopUpMessage.START_PREFIX)) {
+        if (message.hasText() && (message.getText().equals("/start") || message.getText().startsWith("/start "))) {
+            if (!message.getText().startsWith("/start " + TopUpMessage.START_PREFIX)) {
+                userStateRepository.put(message.getFrom().getId(), DialogStageName.NONE);
+            }
             commandContainer.retrieveCommand("/start").handleCommand(message, telegramClient);
             return;
         }

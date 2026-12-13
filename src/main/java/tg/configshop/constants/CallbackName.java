@@ -11,6 +11,7 @@ public enum CallbackName {
     BALANCE("1"),
     SUBSCRIPTION("2"),
     PROMO_CODE("3"),
+    PROMO_SUBSCRIPTION("promoSub"),
     REFERRAL("4"),
     CONNECT_WEBSITE("web_link"),
 

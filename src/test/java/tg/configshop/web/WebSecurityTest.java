@@ -264,7 +264,7 @@ class WebSecurityTest {
     void promoActivationUsesBearerAccountForRedemptionAndStatus() throws Exception {
         String path = "/api/me/promo-activations";
         UUID subscription = UUID.randomUUID(), operation = UUID.randomUUID();
-        var pending = new AccessDays(operation, subscription, 7, AccessDays.Status.PENDING);
+        var pending = new AccessDays(operation, subscription, 7, AccessDays.Status.PENDING, true);
         String body = """
                 {"code":"FREE7","subscriptionId":"%s","accountId":"%s"}
                 """.formatted(subscription, UUID.randomUUID());
@@ -278,12 +278,12 @@ class WebSecurityTest {
                         .header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_request"));
         verifyNoInteractions(promoCodes);
-        when(promoCodes.activateRegularPromoCode("FREE7", ACCOUNT_ID, subscription)).thenReturn(pending);
+        when(promoCodes.activatePromoCode("FREE7", ACCOUNT_ID, subscription)).thenReturn(pending);
         mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body).header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.reward").value("ACCESS_DAYS"))
                 .andExpect(jsonPath("$.operationId").value(operation.toString()));
         when(promoCodes.activationStatus(operation, ACCOUNT_ID)).thenReturn(Optional.of(
-                new AccessDays(operation, subscription, 7, AccessDays.Status.APPLIED)));
+                new AccessDays(operation, subscription, 7, AccessDays.Status.APPLIED, true)));
         mvc.perform(get(path + "/" + operation).header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPLIED"))
                 .andExpect(jsonPath("$.days").value(7));

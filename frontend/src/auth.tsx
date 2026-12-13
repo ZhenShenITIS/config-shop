@@ -7,6 +7,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   useConfirmEmail, useForgotPassword, useLogin, useRegister, useResendConfirmation, useResetPassword,
 } from './api/generated/configShop';
+import { clearRegistration, readDraft, rememberRegistration, resendCode, saveDraft } from './referral-storage';
 import { setSession, withSessionLock } from './api/http';
 
 const validateEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())
@@ -53,7 +54,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const login = useLogin();
   const register = useRegister();
   const form = useForm({
-    initialValues: { email: '', password: '', referralCode: search.get('ref') ?? '' },
+    initialValues: { email: '', password: '', referralCode: isRegister ? search.get('ref')?.slice(0, 255) ?? readDraft() : '' },
     validate: {
       email: validateEmail,
       password: isRegister ? validatePassword : (value) => value ? null : 'Введите пароль.',
@@ -74,7 +75,9 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     <form onSubmit={form.onSubmit(async ({ email, password, referralCode }) => {
       try {
         if (isRegister) {
+          rememberRegistration(email, referralCode.trim());
           await register.mutateAsync({ data: { email: email.trim(), password, referralCode: referralCode.trim() || undefined } });
+          saveDraft('');
         } else {
           await withSessionLock(async () => {
             const { accessToken } = await login.mutateAsync({ data: { email: email.trim(), password } });
@@ -92,7 +95,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           {...form.getInputProps('email')} />
         <PasswordInput label="Пароль" autoComplete={isRegister ? 'new-password' : 'current-password'}
           maxLength={72} minLength={isRegister ? 12 : undefined} required {...form.getInputProps('password')} />
-        {isRegister && <TextInput label="Реферальный код" maxLength={255} {...form.getInputProps('referralCode')} />}
+        {isRegister && <TextInput label="Реферальный код" maxLength={255}
+          description="20 дней доступа с кодом, 5 дней без кода." value={form.values.referralCode}
+          onChange={event => {
+            form.setFieldValue('referralCode', event.currentTarget.value);
+            saveDraft(event.currentTarget.value);
+          }} />}
         <ErrorAlert error={mutation.error} />
         <Button type="submit" loading={mutation.isPending}>{isRegister ? 'Зарегистрироваться' : 'Войти'}</Button>
       </Stack>
@@ -122,7 +130,10 @@ export function MailPage({ mode }: { mode: 'confirm' | 'password' }) {
 
   return <AuthCard title={mode === 'confirm' ? 'Письмо подтверждения' : 'Восстановить пароль'} icon={Mail}>
     {action.data ? <Alert icon={<Mail size={18} />} color="teal">{action.data.message}</Alert> : (
-      <form onSubmit={form.onSubmit(({ email }) => action.mutate({ data: { email: email.trim() } }))}>
+      <form onSubmit={form.onSubmit(({ email }) => {
+        if (mode === 'confirm') resend.mutate({ data: { email: email.trim(), referralCode: resendCode(email) } });
+        else forgot.mutate({ data: { email: email.trim() } });
+      })}>
         <Stack>
           <TextInput label="Почта" type="email" autoComplete="username" maxLength={320} required
             {...form.getInputProps('email')} />
@@ -145,17 +156,23 @@ function clearEmailToken() {
 
 export function ConfirmPage() {
   const token = useEmailToken();
-  const confirm = useConfirmEmail({ mutation: { onSuccess: clearEmailToken } });
+  const [referralCode] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('ref') || undefined);
+  const confirm = useConfirmEmail({ mutation: { onSuccess: () => {
+    clearRegistration(referralCode);
+    clearEmailToken();
+  } } });
   return <AuthCard title="Подтвердить почту" icon={Mail}>
     {confirm.data ? (
       <>
         <Alert color={confirm.data.trialCreated ? 'teal' : 'yellow'}>{confirm.data.message}</Alert>
+        {confirm.data.promoMessage && <Alert>{confirm.data.promoMessage}</Alert>}
         <Button component={Link} to="/login">Перейти ко входу</Button>
       </>
     ) : (
       <>
         <ErrorAlert error={confirm.error} />
-        {token ? <Button onClick={() => confirm.mutate({ data: { token } })} loading={confirm.isPending}>Подтвердить</Button>
+        {referralCode && <Text style={{ overflowWrap: 'anywhere' }}>Реферальный код — {referralCode}</Text>}
+        {token ? <Button onClick={() => confirm.mutate({ data: { token, referralCode } })} loading={confirm.isPending}>Подтвердить</Button>
           : <Alert color="yellow">Откройте ссылку из письма или запросите новую.</Alert>}
         <Link to="/resend-confirmation">Запросить новое письмо</Link>
       </>

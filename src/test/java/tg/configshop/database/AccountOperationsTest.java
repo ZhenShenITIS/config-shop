@@ -5,6 +5,9 @@ import tg.configshop.external_api.pay.dto.PaymentStatusResponse;
 
 import tg.configshop.exceptions.subscription.InsufficientBalanceException;
 import tg.configshop.exceptions.promocode.PromoCodeEndedException;
+import tg.configshop.exceptions.promocode.CyclicReferralException;
+import tg.configshop.exceptions.promocode.SelfReferralException;
+import tg.configshop.exceptions.promocode.ReferralPromoCodeAlreadyUsedException;
 import tg.configshop.exceptions.promocode.PromoCodeNotFoundException;
 import tg.configshop.exceptions.promocode.PromoSubscriptionRequiredException;
 import tg.configshop.exceptions.subscription.SubscriptionAccessException;
@@ -352,7 +355,7 @@ class AccountOperationsTest {
         var retained = accountId(10);
         var moved = user(20).getAccount().getId();
         var referrer = user(30).getAccount().getId();
-        bean(ReferralService.class).createReferral(referrer, retained);
+        link(referrer, retained);
         var request = UUID.randomUUID();
         var paymentId = UUID.randomUUID().toString();
         var client = bean(YooKassaClient.class);
@@ -414,7 +417,7 @@ class AccountOperationsTest {
         var refundId = UUID.randomUUID().toString();
         var owner = accountId(10);
         var referrer = user(30).getAccount().getId();
-        bean(ReferralService.class).createReferral(referrer, owner);
+        link(referrer, owner);
         var client = bean(YooKassaClient.class);
         useProvider(PaymentProvider.YOOKASSA);
         when(client.create(eq(request), any(), eq("sbp"), anyString()))
@@ -462,7 +465,7 @@ class AccountOperationsTest {
     @Test void paymentAndReferralRewardsAreAtomicAndNotRepeated() {
         var first = user(20); var second = user(30); var third = user(40);
         var referrals = bean(ReferralService.class);
-        referrals.createReferral(accountId(20), accountId(10)); referrals.createReferral(accountId(30), accountId(20)); referrals.createReferral(accountId(40), accountId(30));
+        link(accountId(20), accountId(10)); link(accountId(30), accountId(20)); link(accountId(40), accountId(30));
         var p = payment(buyer, "payment");
         when(bean(PlategaClient.class).getPayment("payment")).thenReturn(confirmedPayment("payment"));
         assertEquals(PaymentResult.CONFIRMED, bean(PaymentService.class).checkPayment("payment", accountId(10)));
@@ -524,7 +527,7 @@ class AccountOperationsTest {
     @Test void concurrentManualAndBackgroundChecksCreditPaymentAndReferralsOnce() throws Exception {
         var referrer = user(20);
         UUID owner = buyer.getAccount().getId();
-        bean(ReferralService.class).createReferral(referrer.getAccount().getId(), owner);
+        link(referrer.getAccount().getId(), owner);
         payment(buyer, "concurrent-payment");
         var bothRequests = new CyclicBarrier(2);
         var events = new AtomicInteger();
@@ -731,20 +734,20 @@ class AccountOperationsTest {
         var promos = bean(PromoCodeService.class);
         var regular = admin.create("credit", 25L, null, 2, null);
         assertEquals("CREDIT", regular.code());
-        promos.activateRegularPromoCode("credit", account, null);
+        promos.activatePromoCode("credit", account, null);
         assertEquals(account, admin.uses(regular.id(), 0).getContent().getFirst().accountId());
         admin.setEnabled(regular.id(), false);
-        assertThrows(PromoCodeEndedException.class, () -> promos.activateRegularPromoCode("credit", other, null));
+        assertThrows(PromoCodeEndedException.class, () -> promos.activatePromoCode("credit", other, null));
         assertEquals(25, balance.balance(account));
         assertEquals(0, balance.balance(other));
 
         var days = admin.create("DAYS07", null, 7, null, Instant.now().plusSeconds(3600));
         var subscriptionId = buyer.getSubscription().getId();
-        var first = promos.activateRegularPromoCode(days.code(), account, subscriptionId);
+        var first = promos.activatePromoCode(days.code(), account, subscriptionId);
         jdbc.update("update promo_codes set expires_at = now() - interval '1 minute' where id = ?", days.id());
-        assertEquals(first, promos.activateRegularPromoCode(days.code(), account, subscriptionId));
+        assertEquals(first, promos.activatePromoCode(days.code(), account, subscriptionId));
         assertThrows(PromoCodeEndedException.class,
-                () -> promos.activateRegularPromoCode(days.code(), other, bean(SubscriptionAccessService.class).list(other).getFirst().id()));
+                () -> promos.activatePromoCode(days.code(), other, bean(SubscriptionAccessService.class).list(other).getFirst().id()));
         assertEquals(2, admin.list(0).getTotalElements());
     }
     @ParameterizedTest @ValueSource(booleans = {true, false})
@@ -770,12 +773,12 @@ class AccountOperationsTest {
 
         var promos = bean(PromoCodeService.class);
         var activation = assertInstanceOf(AccessDays.class,
-                promos.activateRegularPromoCode(" free11 ", owner, selected.getId()));
+                promos.activatePromoCode(" free11 ", owner, selected.getId()));
         assertEquals(11, activation.days());
         assertEquals(AccessDays.Status.PENDING, activation.status());
-        assertEquals(activation, promos.activateRegularPromoCode("FREE11", owner, selected.getId()));
+        assertEquals(activation, promos.activatePromoCode("FREE11", owner, selected.getId()));
         assertThrows(PromoCodeAlreadyUsedException.class,
-                () -> promos.activateRegularPromoCode("FREE11", owner, buyer.getSubscription().getId()));
+                () -> promos.activatePromoCode("FREE11", owner, buyer.getSubscription().getId()));
         assertTrue(promos.activationStatus(activation.operationId(), UUID.randomUUID()).isEmpty());
         assertTrue(bean(SubscriptionChangeService.class)
                 .renewalStatus(activation.operationId(), owner, selected.getId()).isEmpty());
@@ -809,24 +812,24 @@ class AccountOperationsTest {
         assertEquals(1, bean(PromoCodeRepository.class).findByCode("FREE11").orElseThrow().getCurrentUses());
     }
 
-    @Test void failedDaysActivationDoesNotConsumeUseAndWebLeavesReferralCodesAlone() {
+    @Test void failedDaysActivationDoesNotConsumeUseAndRegistrationRejectsOrdinaryCodes() {
         var other = user(20);
         UUID owner = accountId(10);
         UUID ownSubscription = buyer.getSubscription().getId();
         jdbc.update("insert into promo_codes(code, access_days, max_uses) values ('DAYS', 7, 1), ('SECOND', 3, 1)");
         bean(ReferralService.class).createReferralCode(other.getAccount().getId(), "REFERRAL");
         var promos = bean(PromoCodeService.class);
-        assertThrows(PromoSubscriptionRequiredException.class, () -> promos.activateRegularPromoCode("DAYS", owner, null));
+        assertThrows(PromoSubscriptionRequiredException.class, () -> promos.activatePromoCode("DAYS", owner, null));
         assertThrows(SubscriptionAccessException.class,
-                () -> promos.activateRegularPromoCode("DAYS", owner, other.getSubscription().getId()));
-        assertThrows(PromoCodeNotFoundException.class, () -> promos.activateRegularPromoCode("REFERRAL", owner, ownSubscription));
+                () -> promos.activatePromoCode("DAYS", owner, other.getSubscription().getId()));
+        assertThrows(PromoCodeNotFoundException.class, () -> promos.activateRegistrationPromo("DAYS", owner, ownSubscription));
         assertEquals(0, bean(PromoCodeUseRepository.class).count());
 
         promos.activatePromoCode("DAYS", owner, ownSubscription);
         assertThrows(PromoCodeEndedException.class,
                 () -> promos.activatePromoCode("DAYS", other.getAccount().getId(), other.getSubscription().getId()));
         assertThrows(SubscriptionChangeInProgressException.class,
-                () -> promos.activateRegularPromoCode("SECOND", owner, ownSubscription));
+                () -> promos.activatePromoCode("SECOND", owner, ownSubscription));
         assertEquals(1, bean(PromoCodeUseRepository.class).count());
         assertEquals(0, bean(PromoCodeRepository.class).findByCode("SECOND").orElseThrow().getCurrentUses());
     }
@@ -862,9 +865,13 @@ class AccountOperationsTest {
         assertEquals(2000, balance.balance(buyer.getAccount().getId()));
         assertEquals(3, bean(BalanceLogRepository.class).count());
     }
+    private void link(UUID parent, UUID child) {
+        jdbc.update("INSERT INTO referrals(referrer_id, referral_id) VALUES (?, ?)", parent, child);
+    }
+
     @Test void historyAndReferralProjectionUseNewSchemaWithoutPanelCalls() {
         var referrer = user(20);
-        bean(ReferralService.class).createReferral(accountId(20), accountId(10));
+        link(accountId(20), accountId(10));
         credit(buyer, 100);
         balance.purchase(purchase(buyer, 30));
         credit(referrer, 500);
@@ -881,7 +888,7 @@ class AccountOperationsTest {
         var deposit = operations.getOperations(accountId(10), 1, 1).getContent().getFirst();
         assertEquals(100L, deposit.getAmount());
         assertTrue(operations.getOperations(accountId(10), 2, 1).isEmpty());
-        assertEquals(1, bean(ReferralService.class).getReferralsWithProfitAndLevel(accountId(20),0,15).getTotalElements());
+        assertEquals(1, bean(ReferralService.class).getOverview(accountId(20)).levels().getFirst().count());
         verifyNoInteractions(bean(PlategaClient.class));
     }
 
@@ -889,7 +896,7 @@ class AccountOperationsTest {
     void referralMenuWorksOnVirtualThreadWithoutCallerTransaction(int codeCount) throws Exception {
         for (int i = 0; i < codeCount; i++) {
             bean(PromoCodeRepository.class).saveAndFlush(PromoCode.builder().code("REF_TEST_" + i)
-                    .amount(100L).isReferral(true).referrer(buyer.getAccount()).build());
+                    .accessDays(15).isReferral(true).referrer(buyer.getAccount()).build());
         }
         var callback = new ReferralCallback(bean(ReferralService.class), new TelegramUserService(bean(BotUserRepository.class), balance, bean(SubscriptionAccessService.class)));
         ReflectionTestUtils.setField(callback, "botUsername", "test_bot");
@@ -911,9 +918,9 @@ class AccountOperationsTest {
         var edit = ArgumentCaptor.forClass(EditMessageText.class);
         verify(telegram).execute(edit.capture());
         assertEquals("10", edit.getValue().getChatId());
-        assertTrue(edit.getValue().getText().contains("https://t.me/test_bot?start=10"));
+        assertFalse(edit.getValue().getText().contains("https://t.me/test_bot?start=10"));
         for (int i = 0; i < codeCount; i++) {
-            assertTrue(edit.getValue().getText().contains("REF_TEST_" + i));
+            assertTrue(edit.getValue().getText().contains("https://t.me/test_bot?start=REF_TEST_" + i));
         }
         verifyNoInteractions(bean(PlategaClient.class));
     }
@@ -921,13 +928,15 @@ class AccountOperationsTest {
     @Test void referralCodesCanBeCreatedWithoutCallerTransaction() {
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
         var referrals = bean(ReferralService.class);
-        referrals.createReferralCode(accountId(10), "REF_10");
-        referrals.createReferralCode(accountId(10), "REF_10");
-        bean(PromoCodeService.class).createReferralPromoCode("CUSTOM_REF", accountId(10));
-        assertEquals(Set.of("REF_10", "CUSTOM_REF"), new HashSet<>(referrals.getReferralPromoCodes(accountId(10))));
+        referrals.createReferralCode(accountId(10));
+        referrals.createReferralCode(accountId(10));
+        referrals.createReferralCode(accountId(10), "custom_ref");
+        var codes = referrals.getOverview(accountId(10)).codes();
+        assertEquals(2, codes.size());
+        assertTrue(codes.stream().anyMatch(c -> c.code().equals("CUSTOM_REF") && c.activations() == 0));
         assertEquals(2, bean(PromoCodeRepository.class).count());
         assertEquals(buyer.getAccount().getId(), bean(PromoCodeRepository.class)
-                .findByCode("REF_10").orElseThrow().getReferrer().getId());
+                .findByCode("CUSTOM_REF").orElseThrow().getReferrer().getId());
     }
 
 
@@ -948,7 +957,7 @@ class AccountOperationsTest {
         UUID payer = accounts.createAccount(), first = accounts.createAccount(), third = accounts.createAccount();
         UUID second = buyer.getAccount().getId();
         var referrals = bean(ReferralService.class);
-        referrals.createReferral(first, payer); referrals.createReferral(second, first); referrals.createReferral(third, second);
+        link(first, payer); link(second, first); link(third, second);
         var payment = bean(PaymentAttemptRepository.class).saveAndFlush(PaymentAttempt.builder()
                 .account(accounts.requireAccount(payer)).transactionId("web-payment").amount(new BigDecimal("1000"))
                 .currency("RUB").paymentMethod(PaymentMethod.SBP).status(PaymentStatus.PENDING).build());
@@ -960,17 +969,97 @@ class AccountOperationsTest {
         assertEquals(200, balance.balance(second)); assertEquals(100, balance.balance(third));
         for (long id : new long[]{101,102}) bean(BotUserRepository.class).saveAndFlush(BotUser.builder()
                 .telegramId(id).name("Profile").account(accounts.requireAccount(payer)).build());
-        var page = referrals.getReferralsWithProfitAndLevel(first,0,15);
-        assertEquals(1,page.getTotalElements()); assertEquals(payer,page.getContent().getFirst().accountId());
-        assertEquals(350,page.getContent().getFirst().profit());
+        var level = referrals.getOverview(first).levels().getFirst();
+        assertEquals(1, level.count());
+        assertEquals(350, level.earned());
+        assertEquals(200, referrals.getOverview(second).levels().get(1).earned());
+        assertEquals(100, referrals.getOverview(third).levels().get(2).earned());
+    }
+
+    @Test void lateReferralActivationIncludesExistingBranchAndKeepsHistoricalIncomeSeparate() {
+        var owner = user(20).getAccount();
+        var child = user(30).getAccount();
+        var grandchild = user(40).getAccount();
+        var fourth = user(50).getAccount();
+        var legacy = user(60).getAccount();
+        var service = bean(ReferralService.class);
+        var promos = bean(PromoCodeService.class);
+        var member = buyer.getAccount();
+        link(member.getId(), child.getId());
+        link(child.getId(), grandchild.getId());
+        link(grandchild.getId(), fourth.getId());
+        link(owner.getId(), legacy.getId());
+        service.createReferralCode(owner.getId(), "FRIENDS");
+        service.createReferralCode(owner.getId(), "CHANNEL");
+        service.createReferralCode(fourth.getId(), "CYCLE");
+        service.createReferralCode(member.getId(), "MYSELF");
+        UUID sub = buyer.getSubscription().getId();
+        assertThrows(SelfReferralException.class, () -> promos.activatePromoCode("MYSELF", member.getId(), sub));
+        assertThrows(CyclicReferralException.class, () -> promos.activatePromoCode("CYCLE", member.getId(), sub));
+        assertThrows(ReferralPromoCodeAlreadyUsedException.class,
+                () -> promos.activatePromoCode("CHANNEL", legacy.getId(), sub));
+        assertThrows(SubscriptionAccessException.class,
+                () -> promos.activatePromoCode("CHANNEL", member.getId(), UUID.randomUUID()));
+        assertEquals(0, bean(PromoCodeUseRepository.class).count());
+
+        var activation = (AccessDays) promos.activatePromoCode(" friends ", member.getId(), sub);
+        assertEquals(activation, promos.activatePromoCode("FRIENDS", member.getId(), sub));
+        assertEquals(activation, promos.activationStatus(activation.operationId(), member.getId()).orElseThrow());
+        assertThrows(ReferralPromoCodeAlreadyUsedException.class,
+                () -> promos.activatePromoCode("CHANNEL", member.getId(), sub));
+        for (long amount : List.of(20L, 30L)) {
+            balance.credit(TopUp.builder().account(owner).value(amount)
+                    .topUpSource(TopUpSource.REFERRAL).referral(child).build());
+        }
+        var summary = service.getOverview(owner.getId());
+        assertEquals(List.of(2L, 1L, 1L), summary.levels().stream().map(l -> l.count()).toList());
+        assertEquals(List.of(0L, 50L, 0L), summary.levels().stream().map(l -> l.earned()).toList());
+        assertEquals(2, summary.codes().size());
+        for (var code : summary.codes()) assertEquals(code.code().equals("FRIENDS") ? 1 : 0, code.activations());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM subscription_changes", Integer.class));
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void concurrentReferralsCannotCreateCyclesOrReplaceTheParent(boolean reciprocal) throws Exception {
+        var other = user(20);
+        var service = bean(ReferralService.class);
+        service.createReferralCode(other.getAccount().getId(), "OTHER");
+        service.createReferralCode(reciprocal ? accountId(10) : user(30).getAccount().getId(), "SECOND");
+        var promos = bean(PromoCodeService.class);
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var tasks = new ArrayList<Future<Boolean>>();
+            for (String code : List.of("OTHER", "SECOND")) {
+                var target = reciprocal && code.equals("SECOND") ? other : buyer;
+                tasks.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        promos.activatePromoCode(code, target.getAccount().getId(), target.getSubscription().getId());
+                        return true;
+                    } catch (CyclicReferralException | ReferralPromoCodeAlreadyUsedException expected) {
+                        return false;
+                    }
+                }));
+            }
+            start.countDown();
+            assertNotEquals(tasks.getFirst().get(15, TimeUnit.SECONDS), tasks.getLast().get(15, TimeUnit.SECONDS));
+        }
+        assertEquals(1, bean(ReferralRepository.class).count());
+        assertEquals(1, bean(PromoCodeUseRepository.class).count());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM subscription_changes", Integer.class));
     }
 
     @Test void accountOnlyReferralPromoAndWithdrawalNeedNoProfile() {
         UUID owner = bean(AccountService.class).createAccount(), member = bean(AccountService.class).createAccount();
-        bean(PromoCodeService.class).createReferralPromoCode("WEB_REF",owner);
-        bean(PromoCodeService.class).activatePromoCode("WEB_REF",member);
-        assertEquals(owner,bean(ReferralService.class).getReferrerId(member).orElseThrow());
-        assertEquals(100,balance.balance(member));
+        var referrals = bean(ReferralService.class);
+        referrals.createReferralCode(owner, "WEB_REF");
+        var sub = bean(RemnawaveSubscriptionRepository.class).saveAndFlush(RemnawaveSubscription.builder()
+                .account(bean(AccountService.class).requireAccount(member)).remnawaveId(234L).build());
+        var result = (AccessDays) bean(PromoCodeService.class).activatePromoCode("WEB_REF", member, sub.getId());
+        assertTrue(result.referral());
+        assertEquals(15, result.days());
+        assertEquals(owner, referrals.getReferrerId(member).orElseThrow());
+        assertEquals(0, balance.balance(member));
         balance.credit(TopUp.builder().account(bean(AccountService.class).requireAccount(owner)).value(2000L)
                 .topUpSource(TopUpSource.REFERRAL).referral(bean(AccountService.class).requireAccount(member)).build());
         var withdrawal = bean(WithdrawalService.class);
@@ -1375,7 +1464,7 @@ class AccountOperationsTest {
 
     @Test void referralFailureRollsBackPaymentAndEveryLedgerEntry() {
         UUID payer=bean(AccountService.class).createAccount(), referrer=bean(AccountService.class).createAccount();
-        bean(ReferralService.class).createReferral(referrer,payer);
+        link(referrer,payer);
         var payment=bean(PaymentAttemptRepository.class).saveAndFlush(PaymentAttempt.builder()
                 .account(bean(AccountService.class).requireAccount(payer)).transactionId("rollback-payment")
                 .amount(new BigDecimal("1000")).currency("RUB").paymentMethod(PaymentMethod.SBP).status(PaymentStatus.PENDING).build());

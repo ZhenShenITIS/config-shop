@@ -15,11 +15,11 @@ public record HistoryPage(List<HistoryItem> items, int page, int totalPages) {
     }
 
     public record HistoryItem(UUID id, BalanceLogType type, long amount, Instant createdAt, Integer durationDays,
-                              Integer trafficGb, Integer deviceCount, WithdrawalStatus withdrawalStatus) {
+                              Integer trafficGb, Integer deviceCount, WithdrawalStatus withdrawalStatus, UUID withdrawalId) {
         private static HistoryItem from(OperationView operation) {
             return new HistoryItem(operation.getId(), operation.getLedgerType(), operation.getAmount(),
                     operation.getDate(), operation.getDurationDays(), operation.getTrafficGb(),
-                    operation.getDeviceCount(), operation.getWithdrawalStatus());
+                    operation.getDeviceCount(), operation.getWithdrawalStatus(), operation.getWithdrawalId());
         }
     }
 }

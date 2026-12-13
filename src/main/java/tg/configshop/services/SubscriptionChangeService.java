@@ -251,17 +251,17 @@ public class SubscriptionChangeService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public AccessDays reservePromo(UUID id, UUID accountId, UUID subscriptionId, UUID promoCodeId, int days) {
+    public AccessDays reservePromo(UUID id, UUID accountId, UUID subscriptionId, UUID promoCodeId, int days, boolean referral) {
         lockOwner(accountId, subscriptionId);
         requireNoActiveChange(subscriptionId);
         var change = new SubscriptionChange(id, subscriptionId, days, 0, 0);
         change.setPromoCodeId(promoCodeId);
-        return promoResult(changes.save(change));
+        return promoResult(changes.save(change), referral);
     }
 
     @Transactional(readOnly = true)
     public Optional<AccessDays> promoStatus(UUID id, UUID accountId) {
-        return changes.findOwnedPromo(id, accountId).map(SubscriptionChangeService::promoResult);
+        return changes.findOwnedPromo(id, accountId).map(change -> promoResult(change, changes.isReferral(change.getPromoCodeId())));
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -451,10 +451,10 @@ public class SubscriptionChangeService {
         return new SubscriptionChangeResult(change.getId(), change.getPrice(), change.getStatus());
     }
 
-    private static AccessDays promoResult(SubscriptionChange change) {
+    private static AccessDays promoResult(SubscriptionChange change, boolean referral) {
         var status = change.isExpiryConfirmed() ? AccessDays.Status.APPLIED
                 : change.getStatus() == MANUAL_REVIEW ? AccessDays.Status.MANUAL_REVIEW : AccessDays.Status.PENDING;
-        return new AccessDays(change.getId(), change.getSubscriptionId(), change.getDays(), status);
+        return new AccessDays(change.getId(), change.getSubscriptionId(), change.getDays(), status, referral);
     }
 
     private static RenewalOperation renewalOperation(SubscriptionChange change) {

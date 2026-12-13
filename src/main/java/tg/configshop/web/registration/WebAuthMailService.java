@@ -34,9 +34,11 @@ public class WebAuthMailService {
         this.passwordResetUrl = passwordResetUrl;
     }
 
-    public void send(UUID recipientId, String email, String token) {
+    public void send(UUID recipientId, String email, String token, String referralCode) {
+        String suffix = referralCode == null || referralCode.isBlank() ? ""
+                : "&ref=" + java.net.URLEncoder.encode(referralCode.trim(), java.nio.charset.StandardCharsets.UTF_8);
         if (!sendLink(recipientId, email, confirmationUrl, "Подтверждение почты",
-                "Подтвердите почту по ссылке:\n" + confirmationUrl + "#token=" + token
+                "Подтвердите почту по ссылке:\n" + confirmationUrl + "#token=" + token + suffix
                 + "\n\nСсылка действует 24 часа. Если вы не регистрировались, проигнорируйте письмо.")) {
             throw new WebAuthException(HttpStatus.SERVICE_UNAVAILABLE, "confirmation_delivery_failed",
                     "Не удалось отправить письмо. Запросите повторную отправку позже.");
