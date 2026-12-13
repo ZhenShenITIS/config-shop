@@ -229,7 +229,9 @@ class WebRegistrationIntegrationTest {
         String code = referrals.getOverview(referrer).codes().getFirst().code();
         register("user@example.com", PASSWORD, code);
         String oldToken = lastToken();
-        resend("USER@example.com").andExpect(status().isTooManyRequests());
+        resend("USER@example.com").andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error").value("confirmation_cooldown"))
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "60"));
         when(clock.instant()).thenReturn(NOW.plusSeconds(61));
         mvc.perform(postJson("/api/auth/resend-confirmation", Map.of("email", "  USER@EXAMPLE.com  ", "referralCode", code)))
                 .andExpect(status().isAccepted());
@@ -262,28 +264,106 @@ class WebRegistrationIntegrationTest {
 
     @Test
     void smtpFailureKeepsAccountAndAllowsResendingWithoutChangingPassword() throws Exception {
-        doThrow(new MailSendException("smtp down")).when(sender).send(any(SimpleMailMessage.class));
+        doAnswer(invocation -> {
+            when(clock.instant()).thenReturn(NOW.plusSeconds(5));
+            throw new MailSendException("smtp down");
+        }).when(sender).send(any(SimpleMailMessage.class));
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content(payload("user@example.com", PASSWORD, null)))
                 .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "55"))
                 .andExpect(jsonPath("$.error").value("confirmation_delivery_failed"));
         var user = users.findByEmailIgnoreCase("user@example.com").orElseThrow();
         assertEquals(1, accounts.count());
         assertNull(user.getEmailVerifiedAt());
         assertTrue(passwordEncoder.matches(PASSWORD, user.getPasswordHash()));
+        when(clock.instant()).thenReturn(NOW.plusMillis(20500));
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(payload("USER@example.com", "different-password", null)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("email_not_confirmed"))
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "40"));
+        assertEquals(1, accounts.count());
+        assertEquals(1, users.count());
+        verify(sender, times(1)).send(any(SimpleMailMessage.class));
         doNothing().when(sender).send(any(SimpleMailMessage.class));
-        when(clock.instant()).thenReturn(NOW.plusSeconds(61));
+        when(clock.instant()).thenReturn(NOW.plusSeconds(60));
         resend(user.getEmail()).andExpect(status().isAccepted());
         confirm(lastToken()).andExpect(status().isOk()).andExpect(jsonPath("$.trialCreated").value(true));
+        assertEquals(user.getPasswordHash(), users.findById(user.getId()).orElseThrow().getPasswordHash());
+        assertEquals(1, subscriptions.count());
+    }
+
+    @Test
+    void failedResendPreservesWorkingLinkAndLimitsFurtherAttempts() throws Exception {
+        register("user@example.com", PASSWORD, null);
+        String original = lastToken();
+        when(clock.instant()).thenReturn(NOW.plusSeconds(60));
+        doThrow(new MailSendException("smtp down")).when(sender).send(any(SimpleMailMessage.class));
+        resend("user@example.com").andExpect(status().isServiceUnavailable())
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "60"))
+                .andExpect(jsonPath("$.error").value("confirmation_delivery_failed"));
+        when(clock.instant()).thenReturn(NOW.plusSeconds(110));
+        resend("user@example.com").andExpect(status().isTooManyRequests())
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "10"));
+        confirm(original).andExpect(status().isOk()).andExpect(jsonPath("$.trialCreated").value(true));
+        verify(remote, times(1)).createBasicUser(anyString());
+    }
+
+    @Test
+    void successfulResendAfterFailuresReplacesAllPreviousLinks() throws Exception {
+        register("user@example.com", PASSWORD, null);
+        String original = lastToken();
+        when(clock.instant()).thenReturn(NOW.plusSeconds(60));
+        doThrow(new MailSendException("smtp down")).when(sender).send(any(SimpleMailMessage.class));
+        resend("user@example.com").andExpect(status().isServiceUnavailable());
+        String firstRetry = lastToken();
+        when(clock.instant()).thenReturn(NOW.plusSeconds(120));
+        resend("user@example.com").andExpect(status().isServiceUnavailable());
+        String secondRetry = lastToken();
+        when(clock.instant()).thenReturn(NOW.plusSeconds(180));
+        doNothing().when(sender).send(any(SimpleMailMessage.class));
+        resend("user@example.com").andExpect(status().isAccepted());
+        assertEquals(1, confirmations.count());
+        for (String token : List.of(original, firstRetry, secondRetry)) {
+            confirm(token).andExpect(status().isBadRequest());
+        }
+        confirm(lastToken()).andExpect(status().isOk());
+        verify(remote, times(1)).createBasicUser(anyString());
+    }
+
+    @Test
+    void confirmationDuringResendStaysValidAndDoesNotIssueAnotherTrial() throws Exception {
+        register("user@example.com", PASSWORD, null);
+        String original = lastToken();
+        when(clock.instant()).thenReturn(NOW.plusSeconds(60));
+        doAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            confirm(original).andExpect(status().isOk());
+            return null;
+        }).when(sender).send(any(SimpleMailMessage.class));
+        resend("user@example.com").andExpect(status().isAccepted());
+        confirm(original).andExpect(status().isOk());
+        confirm(lastToken()).andExpect(status().isOk());
+        verify(remote, times(1)).createBasicUser(anyString());
     }
 
     @Test
     void duplicateEmailDoesNotCreateAccountOrReplacePassword() throws Exception {
         register("user@example.com", PASSWORD, null);
+        when(clock.instant()).thenReturn(NOW.plusSeconds(61));
         String hash = users.findByEmailIgnoreCase("user@example.com").orElseThrow().getPasswordHash();
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content(payload("USER@EXAMPLE.COM", "another-password", null)))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("email_not_confirmed"))
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "0"));
+        confirm(lastToken()).andExpect(status().isOk());
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(payload("user@example.com", "another-password", null)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("email_already_registered"))
+                .andExpect(header().doesNotExist(HttpHeaders.RETRY_AFTER));
         assertEquals(1, accounts.count());
         assertEquals(1, users.count());
         assertEquals(1, confirmations.count());
@@ -345,11 +425,13 @@ class WebRegistrationIntegrationTest {
             var attempts = Stream.generate(() -> pool.submit(() -> {
                 start.await();
                 return mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(payload("user@example.com", PASSWORD, null))).andReturn().getResponse().getStatus();
+                        .content(payload("user@example.com", PASSWORD, null))).andReturn().getResponse();
             })).limit(2).toList();
             start.countDown();
-            var statuses = List.of(attempts.getFirst().get(15, TimeUnit.SECONDS), attempts.getLast().get(15, TimeUnit.SECONDS));
-            assertTrue(statuses.containsAll(List.of(201, 409)));
+            var responses = List.of(attempts.getFirst().get(15, TimeUnit.SECONDS), attempts.getLast().get(15, TimeUnit.SECONDS));
+            assertTrue(responses.stream().anyMatch(response -> response.getStatus() == 201));
+            var conflict = responses.stream().filter(response -> response.getStatus() == 409).findFirst().orElseThrow();
+            assertTrue(conflict.getContentAsString().contains("email_not_confirmed"));
         }
         assertEquals(1, accounts.count());
         assertEquals(1, users.count());

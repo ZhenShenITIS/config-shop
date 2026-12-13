@@ -8,7 +8,7 @@ let refreshPromise: Promise<string | undefined> | undefined;
 const listeners = new Set<() => void>();
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) {
+  constructor(readonly status: number, readonly code: string, message: string, readonly retryAt?: number) {
     super(message);
   }
 }
@@ -50,7 +50,9 @@ async function request<T>(url: string, { responseType, ...options }: ApiRequestI
     const payload = await response.json().catch(() => undefined);
     const message = response.status === 413 ? 'Файл превышает допустимый размер.'
       : 'Не удалось выполнить запрос. Попробуйте ещё раз.';
-    throw new ApiError(response.status, payload?.error ?? 'request_failed', payload?.message ?? message);
+    const seconds = Number(response.headers.get('Retry-After'));
+    const retryAt = Number.isSafeInteger(seconds) && seconds > 0 ? Date.now() + seconds * 1000 : undefined;
+    throw new ApiError(response.status, payload?.error ?? 'request_failed', payload?.message ?? message, retryAt);
   }
   if (response.status === 204) return undefined as T;
   if (responseType === 'blob') return response.blob() as Promise<T>;

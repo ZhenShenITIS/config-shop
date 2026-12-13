@@ -1,5 +1,6 @@
 package tg.configshop.web;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -16,8 +17,11 @@ import tg.configshop.web.admin.AdminController;
 public class WebAuthExceptionHandler {
     @ExceptionHandler(WebAuthException.class)
     public ResponseEntity<ErrorResponse> authError(WebAuthException exception) {
-        return ResponseEntity.status(exception.getStatus())
-                .body(new ErrorResponse(exception.getError(), exception.getMessage()));
+        var response = ResponseEntity.status(exception.getStatus());
+        if (exception.getRetryAfterSeconds() != null) {
+            response.header(HttpHeaders.RETRY_AFTER, exception.getRetryAfterSeconds().toString());
+        }
+        return response.body(new ErrorResponse(exception.getError(), exception.getMessage()));
     }
 
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,

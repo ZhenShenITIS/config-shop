@@ -13,6 +13,14 @@ paths:
             schema: { $ref: '#/components/schemas/RegisterRequest' }
       responses:
         '201': { $ref: '#/components/responses/Message' }
+        '409':
+          description: email_already_registered for a verified address, email_not_confirmed for a pending registration
+          headers:
+            Retry-After: { $ref: '#/components/headers/ConfirmationRetryAfter' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '503': { $ref: '#/components/responses/ConfirmationDeliveryFailure' }
         default: { $ref: '#/components/responses/Error' }
   /api/auth/confirm-email:
     post:
@@ -44,6 +52,14 @@ paths:
                 referralCode: { type: string, maxLength: 255 }
       responses:
         '202': { $ref: '#/components/responses/Message' }
+        '429':
+          description: confirmation_cooldown for a recent attempt, rate_limit_exceeded for the IP limit
+          headers:
+            Retry-After: { $ref: '#/components/headers/ConfirmationRetryAfter' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '503': { $ref: '#/components/responses/ConfirmationDeliveryFailure' }
         default: { $ref: '#/components/responses/Error' }
   /api/auth/login:
     post:
@@ -598,6 +614,10 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
 components:
+  headers:
+    ConfirmationRetryAfter:
+      description: Seconds until another confirmation email can be requested for a pending registration
+      schema: { type: integer, minimum: 0 }
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
     refreshCookie: { type: apiKey, in: cookie, name: __Host-config_shop_refresh }
@@ -711,6 +731,13 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Message' }
+    ConfirmationDeliveryFailure:
+      description: confirmation_delivery_failed, registration is saved and earlier links remain valid until expiry or successful resend
+      headers:
+        Retry-After: { $ref: '#/components/headers/ConfirmationRetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
     Error:
       description: Error response
       content:

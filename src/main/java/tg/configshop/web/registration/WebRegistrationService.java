@@ -31,6 +31,7 @@ import java.util.UUID;
 @Slf4j
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 public class WebRegistrationService {
+    private static final Duration RESEND_COOLDOWN = Duration.ofMinutes(1);
     private final WebUserRepository users;
     private final EmailConfirmationRepository confirmations;
     private final RemnawaveSubscriptionRepository subscriptions;
@@ -46,17 +47,42 @@ public class WebRegistrationService {
         Delivery delivery;
         try {
             delivery = transactions.execute(status -> {
-                if (users.findByEmailIgnoreCase(request.email()).isPresent()) throw WebAuthException.emailTaken();
+                checkEmailAvailable(request.email());
                 var user = users.saveAndFlush(WebUser.builder().accountId(accounts.createAccount())
                         .email(request.email()).passwordHash(passwordHash).createdAt(clock.instant())
                         .updatedAt(clock.instant()).build());
                 return issueConfirmation(user, clock.instant());
             });
         } catch (DataIntegrityViolationException e) {
-            if (users.findByEmailIgnoreCase(request.email()).isPresent()) throw WebAuthException.emailTaken();
+            checkEmailAvailable(request.email());
             throw e;
         }
-        mail.send(delivery.webUserId(), delivery.email(), delivery.token(), request.referralCode());
+        sendConfirmation(delivery, request.referralCode());
+    }
+
+    private void checkEmailAvailable(String email) {
+        users.findByEmailIgnoreCase(email).ifPresent(user -> {
+            if (user.getEmailVerifiedAt() != null) throw WebAuthException.emailTaken();
+            throw WebAuthException.emailNotConfirmed().retryAfter(remainingCooldown(user.getId(), clock.instant()));
+        });
+    }
+
+    private long remainingCooldown(UUID userId, Instant now) {
+        return confirmations.findFirstByWebUserIdOrderByCreatedAtDescIdDesc(userId)
+                .map(last -> remainingSeconds(last.getCreatedAt(), now)).orElse(0L);
+    }
+
+    private long remainingSeconds(Instant createdAt, Instant now) {
+        long elapsedSeconds = Duration.between(createdAt, now).toSeconds();
+        return Math.max(0, RESEND_COOLDOWN.toSeconds() - elapsedSeconds);
+    }
+
+    private void sendConfirmation(Delivery delivery, String referralCode) {
+        try {
+            mail.send(delivery.webUserId(), delivery.email(), delivery.token(), referralCode);
+        } catch (WebAuthException failure) {
+            throw failure.retryAfter(remainingSeconds(delivery.createdAt(), clock.instant()));
+        }
     }
 
     public void resend(String email, String referralCode) {
@@ -65,15 +91,17 @@ public class WebRegistrationService {
             if (found.isEmpty()) return null;
             var user = found.get();
             if (user.getEmailVerifiedAt() != null) return null;
-            var previous = confirmations.findFirstByWebUserIdOrderByCreatedAtDescIdDesc(user.getId());
             Instant now = clock.instant();
-            if (previous.isPresent() && now.isBefore(previous.get().getCreatedAt().plusSeconds(60))) {
-                throw WebAuthException.confirmationCooldown();
-            }
-            confirmations.deleteForUser(user.getId());
+            long wait = remainingCooldown(user.getId(), now);
+            if (wait > 0) throw WebAuthException.confirmationCooldown().retryAfter(wait);
             return issueConfirmation(user, now);
         });
-        if (delivery != null) mail.send(delivery.webUserId(), delivery.email(), delivery.token(), referralCode);
+        if (delivery == null) return;
+        sendConfirmation(delivery, referralCode);
+        // A previous link can be confirmed while SMTP is in progress. Keep that confirmation idempotent.
+        transactions.executeWithoutResult(status -> users.findByIdWithLock(delivery.webUserId())
+                .filter(user -> user.getEmailVerifiedAt() == null)
+                .ifPresent(user -> confirmations.deleteOlderForUser(user.getId(), delivery.createdAt())));
     }
 
     public ConfirmEmailResponse confirm(String token, String referralCode) {
@@ -129,7 +157,7 @@ public class WebRegistrationService {
         String token = WebTokens.generate();
         confirmations.saveAndFlush(EmailConfirmation.builder().webUserId(user.getId()).tokenHash(WebTokens.hash(token))
                 .createdAt(now).expiresAt(now.plus(Duration.ofHours(24))).build());
-        return new Delivery(user.getId(), user.getEmail(), token);
+        return new Delivery(user.getId(), user.getEmail(), token, now);
     }
 
     private String encodePassword(String password) {
@@ -140,6 +168,6 @@ public class WebRegistrationService {
         return passwordEncoder.encode(password);
     }
 
-    private record Delivery(UUID webUserId, String email, String token) { }
+    private record Delivery(UUID webUserId, String email, String token, Instant createdAt) { }
     private record Confirmation(UUID webUserId, UUID accountId, boolean firstConfirmation) { }
 }

@@ -2,13 +2,13 @@ import { Alert, Button, Paper, PasswordInput, Stack, Text, TextInput, Title } fr
 import { useForm } from '@mantine/form';
 import { useQueryClient } from '@tanstack/react-query';
 import { KeyRound, Mail, UserRound, type LucideIcon } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   useConfirmEmail, useForgotPassword, useLogin, useRegister, useResendConfirmation, useResetPassword,
 } from './api/generated/configShop';
 import { clearRegistration, readDraft, rememberRegistration, resendCode, saveDraft } from './referral-storage';
-import { setSession, withSessionLock } from './api/http';
+import { ApiError, setSession, withSessionLock } from './api/http';
 
 const validateEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())
   ? null : 'Введите корректный адрес почты.';
@@ -41,6 +41,29 @@ export function ErrorAlert({ error }: { error: unknown }) {
   </Alert>;
 }
 
+function SendMailButton({ retryAt, loading, onClick }: {
+  retryAt?: number;
+  loading: boolean;
+  onClick?: () => void;
+}) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    let timer: number;
+    function update() {
+      const remaining = retryAt ? Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)) : 0;
+      setSeconds(remaining);
+      if (remaining > 0) timer = window.setTimeout(update, 1000);
+    }
+    update();
+    return () => window.clearTimeout(timer);
+  }, [retryAt]);
+
+  return <Button type={onClick ? 'button' : 'submit'} onClick={onClick} loading={loading} disabled={seconds > 0}
+    c={seconds ? 'gray.7' : undefined}>
+    {seconds ? `Повторить через ${seconds} с` : onClick ? 'Отправить письмо повторно' : 'Отправить письмо'}
+  </Button>;
+}
+
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [search] = useSearchParams();
   const isRegister = mode === 'register';
@@ -53,6 +76,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     : { pathname: '/dashboard', search: topUp ? new URLSearchParams({ topUp }).toString() : '' };
   const login = useLogin();
   const register = useRegister();
+  const resend = useResendConfirmation();
   const form = useForm({
     initialValues: { email: '', password: '', referralCode: isRegister ? search.get('ref')?.slice(0, 255) ?? readDraft() : '' },
     validate: {
@@ -61,12 +85,37 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     },
   });
   const mutation = isRegister ? register : login;
-  const resendState = { email: form.values.email.trim() };
+  const submitted = register.variables?.data;
+  const resendState = { email: submitted?.email ?? form.values.email.trim(), referralCode: submitted?.referralCode };
+  const success = resend.data ?? register.data;
 
-  if (register.data) {
+  if (success) {
     return <AuthCard title="Проверьте почту" icon={Mail}>
-      <Alert icon={<Mail size={18} />} color="teal">{register.data.message}</Alert>
+      <Alert icon={<Mail size={18} />} color="teal">{success.message}</Alert>
       <Link to="/resend-confirmation" state={resendState}>Отправить письмо повторно</Link>
+      <Link to="/login">Перейти ко входу</Link>
+    </AuthCard>;
+  }
+
+  const failure = register.error instanceof ApiError ? register.error : null;
+  const deliveryFailed = failure?.code === 'confirmation_delivery_failed';
+  if (submitted && (deliveryFailed || failure?.code === 'email_not_confirmed')) {
+    const { email, referralCode } = submitted;
+    return <AuthCard title={deliveryFailed ? 'Не удалось отправить письмо' : 'Подтвердите почту'} icon={Mail}>
+      <Alert color={deliveryFailed ? 'yellow' : 'blue'} style={{ overflowWrap: 'anywhere' }}>
+        {deliveryFailed ? <>Регистрация сохранена. Запросите новое письмо на <strong>{email}</strong>.</>
+          : <>Регистрация с адресом <strong>{email}</strong> уже начата. Если это были вы, подтвердите почту по ссылке
+            из письма. Для входа понадобится пароль, который вы указали в первый раз.</>}
+      </Alert>
+      <ErrorAlert error={resend.error} />
+      <SendMailButton loading={resend.isPending} retryAt={(resend.error ?? failure)?.retryAt}
+        onClick={() => resend.mutate({ data: { email, referralCode: referralCode || resendCode(email) } },
+          { onSuccess: () => saveDraft('') })} />
+      <Button variant="subtle" disabled={resend.isPending} onClick={() => {
+        resend.reset();
+        register.reset();
+        form.setFieldValue('password', '');
+      }}>Изменить email</Button>
       <Link to="/login">Перейти ко входу</Link>
     </AuthCard>;
   }
@@ -75,7 +124,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     <form onSubmit={form.onSubmit(async ({ email, password, referralCode }) => {
       try {
         if (isRegister) {
-          rememberRegistration(email, referralCode.trim());
+          if (referralCode.trim()) rememberRegistration(email, referralCode.trim());
           await register.mutateAsync({ data: { email: email.trim(), password, referralCode: referralCode.trim() || undefined } });
           saveDraft('');
         } else {
@@ -108,7 +157,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     {isRegister ? (
       <>
         <Text size="sm">Уже есть аккаунт? <Link to="/login">Войти</Link></Text>
-        {register.isError && <Link to="/resend-confirmation" state={resendState}>Запросить письмо подтверждения</Link>}
+        {register.isError && failure?.code !== 'email_already_registered' &&
+          <Link to="/resend-confirmation" state={resendState}>Запросить письмо подтверждения</Link>}
       </>
     ) : (
       <div className="auth-links">
@@ -131,14 +181,19 @@ export function MailPage({ mode }: { mode: 'confirm' | 'password' }) {
   return <AuthCard title={mode === 'confirm' ? 'Письмо подтверждения' : 'Восстановить пароль'} icon={Mail}>
     {action.data ? <Alert icon={<Mail size={18} />} color="teal">{action.data.message}</Alert> : (
       <form onSubmit={form.onSubmit(({ email }) => {
-        if (mode === 'confirm') resend.mutate({ data: { email: email.trim(), referralCode: resendCode(email) } });
+        if (mode === 'confirm') {
+          const code = email.trim() === state?.email && typeof state?.referralCode === 'string'
+            ? state.referralCode : resendCode(email);
+          resend.mutate({ data: { email: email.trim(), referralCode: code } });
+        }
         else forgot.mutate({ data: { email: email.trim() } });
       })}>
         <Stack>
           <TextInput label="Почта" type="email" autoComplete="username" maxLength={320} required
             {...form.getInputProps('email')} />
           <ErrorAlert error={action.error} />
-          <Button type="submit" loading={action.isPending}>Отправить письмо</Button>
+          <SendMailButton loading={action.isPending}
+            retryAt={resend.variables?.data.email === form.values.email.trim() ? resend.error?.retryAt : undefined} />
         </Stack>
       </form>
     )}

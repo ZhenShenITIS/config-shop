@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import tg.configshop.model.EmailConfirmation;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,6 +17,6 @@ public interface EmailConfirmationRepository extends JpaRepository<EmailConfirma
     Optional<EmailConfirmation> findFirstByWebUserIdOrderByCreatedAtDescIdDesc(UUID webUserId);
 
     @Modifying
-    @Query("delete from EmailConfirmation c where c.webUserId = :webUserId")
-    void deleteForUser(UUID webUserId);
+    @Query("delete from EmailConfirmation c where c.webUserId = :webUserId and c.createdAt < :createdAt")
+    void deleteOlderForUser(UUID webUserId, Instant createdAt);
 }
