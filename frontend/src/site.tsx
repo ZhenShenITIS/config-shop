@@ -1,27 +1,43 @@
 import { ActionIcon, Button, Menu } from '@mantine/core';
-import { ArrowRight, CalendarClock, Menu as MenuIcon, Send, Smartphone } from 'lucide-react';
+import {
+  AppWindow, ArrowDown, ArrowRight, ArrowUpRight, Gift, Laptop, Menu as MenuIcon, MessageCirclePlus,
+  Monitor, MonitorSmartphone, Signal, Smartphone, UsersRound,
+} from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { saveDraft } from './referral-storage';
 import { useGetMe } from './api/generated/configShop';
 import { restoreSession, useSession } from './api/http';
 import logoUrl from './assets/logo-snowflake.svg?no-inline';
+import paperUrl from './assets/crump-paper.svg';
+
+const sections = [
+  { hash: '#features', label: 'Преимущества' },
+  { hash: '#referrals', label: 'Реферальная программа' },
+  { hash: '#start', label: 'Как подключиться' },
+];
 
 const features = [
   {
-    icon: Smartphone,
-    title: 'Подключение по ссылке',
-    description: 'Импортируйте ссылку из кабинета в VPN-клиент с поддержкой подписок. Количество устройств не ограничено.',
+    icon: MonitorSmartphone,
+    title: 'Без лимита устройств',
+    description: 'Добавляйте сколько угодно устройств по одной ссылке. За новый телефон или ноутбук доплачивать не нужно.',
   },
   {
-    icon: CalendarClock,
-    title: 'Управление доступом',
-    description: 'Следите за сроком действия и трафиком, пополняйте баланс и продлевайте доступ.',
+    icon: AppWindow,
+    title: 'Без привязки к Happ',
+    description: 'Выбирайте VPN-клиент с поддержкой подписок. Чтобы сменить приложение, просто добавьте в него ту же ссылку.',
   },
   {
-    icon: Send,
-    title: 'Привязка Telegram',
-    description: 'Свяжите аккаунт с Telegram-ботом по коду из личного кабинета.',
+    icon: Signal,
+    title: 'Для мобильных сетей',
+    description: 'В дороге выбирайте серверы повышенной доступности. Мы настроили их специально для мобильного интернета.',
+  },
+  {
+    icon: MessageCirclePlus,
+    title: 'Функции по запросу',
+    description: 'Расскажите, чего вам не хватает. Обсудим, как доработать Crump под вашу задачу.',
+    link: '/dashboard?view=support',
   },
 ];
 
@@ -56,10 +72,10 @@ export function Layout() {
       <div className="site-inner header-inner">
         <Wordmark />
         <nav className="header-nav" aria-label="Основная навигация">
-          <Link className="nav-link" to="/#features"
-            aria-current={pathname === '/' && hash === '#features' ? 'location' : undefined}>
-            Возможности
-          </Link>
+          {sections.map(section => <Link key={section.hash} className="nav-link" to={'/' + section.hash}
+            aria-current={pathname === '/' && hash === section.hash ? 'location' : undefined}>
+            {section.label}
+          </Link>)}
           {signedIn && <Link className="nav-link" to="/dashboard?view=support" aria-current={view === 'support' ? 'page' : undefined}>
             Поддержка
           </Link>}
@@ -70,12 +86,14 @@ export function Layout() {
         <div className="header-actions">
           {!signedIn && <NavLink className="nav-link" to="/login">Войти</NavLink>}
           <div className="header-menu">
-            <Menu position="bottom-end" width={184}>
+            <Menu position="bottom-end" width={242}>
               <Menu.Target>
                 <ActionIcon aria-label="Меню сайта" variant="subtle" size={40}><MenuIcon size={22} /></ActionIcon>
               </Menu.Target>
               <Menu.Dropdown>
-                <Menu.Item component={Link} to="/#features">Возможности</Menu.Item>
+                {sections.map(section => <Menu.Item key={section.hash} component={Link} to={'/' + section.hash}>
+                  {section.label}
+                </Menu.Item>)}
                 {signedIn && <Menu.Item component={Link} to="/dashboard?view=support"
                   aria-current={view === 'support' ? 'page' : undefined}>Поддержка</Menu.Item>}
                 {admin && <Menu.Item component={Link} to="/dashboard?view=admin"
@@ -85,7 +103,7 @@ export function Layout() {
             </Menu>
           </div>
           <Button className="header-cta" size="sm" component={Link} to={signedIn ? '/dashboard' : '/register'}>
-            {signedIn ? 'Кабинет' : 'Попробовать'}
+            {signedIn ? 'Кабинет' : 'Подключить VPN'}
           </Button>
         </div>
       </div>
@@ -98,7 +116,7 @@ export function Layout() {
           <span>VPN-сервис</span>
         </div>
         <nav className="footer-nav" aria-label="Навигация в подвале">
-          <Link to="/#features">Возможности</Link>
+          {sections.map(section => <Link key={section.hash} to={'/' + section.hash}>{section.label}</Link>)}
           <Link to={signedIn ? '/dashboard' : '/login'}>{signedIn ? 'Личный кабинет' : 'Войти'}</Link>
         </nav>
       </div>
@@ -106,58 +124,87 @@ export function Layout() {
   </>;
 }
 
-function TrialBanner() {
-  const signedIn = useSession() === 'authenticated';
-
-  return <section className="closing-band">
-    <div className="site-inner closing-banner">
-      <h2>{signedIn ? <>Управляйте<br /><span>подключением</span></> : <>Попробуйте<br /><span>Crump VPN</span></>}</h2>
-      <Button className="closing-button" component={Link} to={signedIn ? '/dashboard' : '/register'}
-        rightSection={<ArrowRight size={18} />}>
-        {signedIn ? 'Открыть кабинет' : 'Создать аккаунт'}
-      </Button>
-    </div>
-  </section>;
+function DeviceIllustration() {
+  return <div className="hero-visual" aria-hidden="true">
+    <div className="device-orbit" />
+    <img className="hero-paper" src={paperUrl} alt="" width={544} height={544} />
+    <span className="device device-laptop"><Laptop /></span>
+    <span className="device device-phone"><Smartphone /></span>
+    <span className="device device-monitor"><Monitor /></span>
+  </div>;
 }
 
 export function Home() {
   const signedIn = useSession() === 'authenticated';
+  const destination = signedIn ? '/dashboard' : '/register';
+  const action = signedIn ? 'Открыть кабинет' : 'Попробовать бесплатно';
 
   return <>
     <section className="hero">
       <div className="site-inner hero-inner">
         <div className="hero-copy">
-          <p className="eyebrow">VPN-сервис Crump</p>
-          <h1>Подключайтесь <span>через Crump</span></h1>
-          <p className="hero-description">Попробуйте VPN-подписку и управляйте подключением в личном кабинете.</p>
+          {!signedIn && <p className="trial-offer">
+            <Gift size={18} aria-hidden="true" /> 5 дней бесплатно · 20 дней по приглашению
+          </p>}
+          <h1>Один VPN для <span>всех устройств</span></h1>
+          <p className="hero-description">
+            Подключите телефон, ноутбук и планшет к Crump по одной подписке. Приглашайте друзей и оплачивайте VPN бонусами.
+          </p>
           <div className="hero-actions">
-            <Button component={Link} to={signedIn ? '/dashboard' : '/register'} rightSection={<ArrowRight size={18} />}>
-              {signedIn ? 'Открыть кабинет' : 'Создать аккаунт'}
+            <Button component={Link} to={destination} rightSection={<ArrowRight size={19} />}>
+              {action}
             </Button>
-            <Button component={Link} to={signedIn ? '/#features' : '/login'} variant="outline">
-              {signedIn ? 'Возможности' : 'Войти'}
-            </Button>
+            <Link className="hero-details" to="/#start">Как подключиться <ArrowDown size={17} /></Link>
           </div>
         </div>
-        <div className="hero-visual">
-          <img className="hero-logo" src={logoUrl} alt="" width={288} height={288} />
-        </div>
+        <DeviceIllustration />
       </div>
     </section>
 
     <section id="features" className="features-band" aria-labelledby="features-heading">
       <div className="site-inner">
-        <h2 className="section-title" id="features-heading">Всё для <span>подключения</span></h2>
+        <h2 className="section-title" id="features-heading">Почему выбирают <span>Crump</span></h2>
         <div className="features-grid">
-          {features.map(({ icon: Icon, title, description }) => <article className="feature-card" key={title}>
-            <Icon className="tile-icon" size={28} strokeWidth={1.75} aria-hidden="true" />
+          {features.map(({ icon: Icon, title, description, link }) => <article className="feature-card" key={title}>
+            <Icon className="feature-icon" size={52} strokeWidth={1.85} aria-hidden="true" />
             <h3>{title}</h3>
-            <p>{description}</p>
+            <p>
+              {description}
+              {link && <Link to={link}>Предложить функцию <ArrowUpRight size={16} /></Link>}
+            </p>
           </article>)}
         </div>
       </div>
     </section>
 
-    <TrialBanner />
+    <section className="site-inner referral-banner" id="referrals" aria-labelledby="referrals-heading">
+      <div>
+        <p className="referral-label"><UsersRound size={20} aria-hidden="true" /> Реферальная программа</p>
+        <h2 id="referrals-heading">Приглашайте друзей и получайте бонусы</h2>
+        <p>Отправьте другу ссылку из кабинета. Он получит 20 дней VPN бесплатно, а вы — процент с каждого
+          пополнения его баланса. Тратьте бонусы на подписку или выводите их на кошелёк.</p>
+        <Button component={Link} to={destination} rightSection={<ArrowRight size={18} />}>
+          {signedIn ? 'Открыть кабинет' : 'Начать приглашать'}
+        </Button>
+      </div>
+      <div className="referral-levels">
+        <strong>3 уровня</strong>
+        <p>Друзья тоже могут делиться ссылками. Вы получаете процент с пополнений на всех трёх уровнях приглашений.</p>
+      </div>
+    </section>
+
+    <section id="start" className="start-band" aria-labelledby="start-heading">
+      <div className="site-inner">
+        <h2 className="section-title" id="start-heading">Как подключить <span>Crump VPN</span></h2>
+        <ol className="start-steps">
+          <li><h3>Создайте аккаунт</h3>Подтвердите почту, чтобы получить 5 пробных дней. С реферальным кодом — 20 дней.</li>
+          <li><h3>Добавьте подписку</h3>Скопируйте ссылку из кабинета и добавьте её в VPN-приложение на каждом устройстве.</li>
+          <li><h3>Включите VPN</h3>Выберите сервер и подключитесь. Чтобы продлить доступ, выберите срок и оплатите подписку в кабинете.</li>
+        </ol>
+        <Button component={Link} to={destination} rightSection={<ArrowRight size={19} />}>
+          {action}
+        </Button>
+      </div>
+    </section>
   </>;
 }
