@@ -31,3 +31,5 @@ databaseChangeLog:
       file: db/changelog/changes/015-access-business-model.sql
   - include:
       file: db/changelog/changes/016-referrals.sql
+  - include:
+      file: db/changelog/changes/017-subscription-merges.sql

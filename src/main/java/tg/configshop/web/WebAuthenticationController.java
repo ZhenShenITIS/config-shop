@@ -21,7 +21,8 @@ import tg.configshop.web.dto.MessageResponse;
 import tg.configshop.web.dto.ResendConfirmationRequest;
 import tg.configshop.web.dto.ResetPasswordRequest;
 import tg.configshop.web.registration.RegistrationRateLimiter;
-import tg.configshop.web.registration.TelegramWebLinkService;
+import tg.configshop.services.AccountLinkService;
+import tg.configshop.exceptions.AccountLinkException;
 import tg.configshop.web.registration.WebAuthException;
 import tg.configshop.web.security.WebAuthenticationService;
 import tg.configshop.web.security.WebAuthenticationService.Session;
@@ -38,11 +39,21 @@ public class WebAuthenticationController {
 
     private final WebAuthenticationService auth;
     private final RegistrationRateLimiter rateLimiter;
-    private final TelegramWebLinkService telegramLinks;
+    private final AccountLinkService telegramLinks;
 
     @PostMapping("/link-telegram")
-    public TelegramWebLinkService.LinkCode linkTelegram(@AuthenticationPrincipal WebPrincipal user) {
-        return telegramLinks.issue(user.webUserId());
+    public AccountLinkService.LinkCode linkTelegram(@AuthenticationPrincipal WebPrincipal user) {
+        rateLimiter.issueTelegramCode(user.webUserId());
+        try {
+            return telegramLinks.issue(user.webUserId());
+        } catch (AccountLinkException e) {
+            var status = switch (e.getError()) {
+                case "telegram_already_linked" -> HttpStatus.CONFLICT;
+                case "unauthorized" -> HttpStatus.UNAUTHORIZED;
+                default -> HttpStatus.SERVICE_UNAVAILABLE;
+            };
+            throw new WebAuthException(status, e.getError(), e.getMessage());
+        }
     }
 
     @PostMapping(path = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)

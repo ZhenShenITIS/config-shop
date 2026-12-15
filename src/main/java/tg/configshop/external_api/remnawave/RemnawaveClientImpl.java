@@ -110,6 +110,24 @@ public class RemnawaveClientImpl implements RemnawaveClient {
                 .response();
     }
 
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private record MergeUpdate(String uuid, Long id, Instant expireAt, long trafficLimitBytes,
+                               List<String> activeInternalSquads) {}
+
+    @Override
+    public RemnawaveUserResponse updateMergedSubscription(RemnawaveUserRef user, Instant expiry, long limit, List<String> squads) {
+        var selected = apiVersion.select(user);
+        return remnawaveRestClient.patch().uri("/api/users")
+                .body(new MergeUpdate(selected.uuid(), selected.id(), expiry, limit, squads))
+                .retrieve().body(RemnawaveUserRootResponse.class).response();
+    }
+
+    @Override
+    public void disableUser(RemnawaveUserRef user) {
+        remnawaveRestClient.post().uri("/api/users/{identifier}/actions/disable", apiVersion.identifier(user))
+                .retrieve().toBodilessEntity();
+    }
+
     @Override
     public void updateDeviceCount(RemnawaveUserRef user, int countDevices) {
         RemnawaveUserRef selected = apiVersion.select(user);

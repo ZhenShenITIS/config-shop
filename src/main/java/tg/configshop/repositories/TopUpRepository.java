@@ -16,6 +16,7 @@ public interface TopUpRepository extends JpaRepository<TopUp, UUID> {
           AND t.topUpSource = :source
     """)
     Long getSumByAccountIdAndSource(@Param("accountId") UUID accountId, @Param("source") TopUpSource source);
+    boolean existsByAccount_IdAndTopUpSource(UUID accountId, TopUpSource source);
     boolean existsByPaymentAttempt_Id(java.util.UUID paymentId);
     boolean existsBySourcePayment_IdAndAccount_IdAndReferralLevel(java.util.UUID paymentId, java.util.UUID accountId, Short level);
 }

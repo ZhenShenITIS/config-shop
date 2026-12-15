@@ -115,6 +115,19 @@ public class SchedulerService {
     }
 
 
+    public void cancelSubscriptionNotifications(UUID id) {
+        try {
+            for (var type : ExpirySubNotificationType.values()) {
+                scheduler.deleteJob(JobKey.jobKey("sub_notify_" + type.name() + "_" + id, SUBSCRIPTION_GROUP));
+            }
+            for (var type : TrialNotificationType.values()) {
+                scheduler.deleteJob(JobKey.jobKey("trial_check_" + type.name() + "_" + id, TRIAL_GROUP));
+            }
+        } catch (SchedulerException e) {
+            throw new IllegalStateException("Could not cancel subscription notifications", e);
+        }
+    }
+
     public void scheduleTrialTrafficChecks(UUID accountId, UUID subscriptionId) {
         subscriptions.requireOwned(accountId, subscriptionId);
         try {

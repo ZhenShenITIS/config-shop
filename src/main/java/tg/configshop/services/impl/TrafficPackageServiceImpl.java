@@ -133,6 +133,7 @@ public class TrafficPackageServiceImpl implements TrafficPackageService {
                 }
                 return new Debit(purchase, false);
             }
+            subscriptions.requireNoMerge(subscriptionId);
             var rate = trafficRate(accountId);
             long currentPrice = PriceUtil.applyRate(basePrice(trafficGb), rate);
             if (currentPrice != expectedPrice) {

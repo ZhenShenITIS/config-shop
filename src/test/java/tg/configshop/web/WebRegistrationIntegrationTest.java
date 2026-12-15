@@ -54,8 +54,8 @@ import tg.configshop.repositories.*;
 import tg.configshop.services.BalanceService;
 import tg.configshop.services.ReferralService;
 import tg.configshop.web.registration.RegistrationRateLimiter;
-import tg.configshop.web.registration.TelegramWebLinkService;
-import tg.configshop.web.registration.WebAuthException;
+import tg.configshop.services.AccountLinkService;
+import tg.configshop.exceptions.AccountLinkException;
 import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.constants.CallbackName;
 import tg.configshop.telegram.handlers.CallbackQueryHandler;
@@ -81,7 +81,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -108,7 +107,9 @@ class WebRegistrationIntegrationTest {
     @MockitoBean RemnawaveClient remote;
     @MockitoBean JavaMailSender sender;
     @MockitoBean SchedulerService scheduler;
+    @MockitoBean tg.configshop.services.SubscriptionMergeService mergeWorker;
     @MockitoBean RegistrationRateLimiter limits;
+    @MockitoBean tg.configshop.services.AttemptLimiter attempts;
     @MockitoBean Clock clock;
     @MockitoSpyBean EmailConfirmationRepository confirmations;
     @Autowired MockMvc mvc;
@@ -128,7 +129,7 @@ class WebRegistrationIntegrationTest {
     @Autowired CallbackQueryHandler callbackHandler;
     @Autowired MessageHandler messageHandler;
     @Autowired StartCommandBody startMenu;
-    @Autowired TelegramWebLinkService telegramLinks;
+    @Autowired AccountLinkService telegramLinks;
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
@@ -583,12 +584,12 @@ class WebRegistrationIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void codeMergesIntoOlderAccountAndMovesDependentRecords(boolean telegramIsOlder) throws Exception {
+    void codeKeepsYoungerPayingAccountAndMovesDependentRecords(boolean telegramIsOlder) throws Exception {
         when(clock.instant()).thenReturn(Instant.now());
         var older = accounts.saveAndFlush(Account.builder().createdAt(NOW.minusSeconds(60)).build());
         var newer = accounts.saveAndFlush(Account.builder().createdAt(NOW).build());
-        UUID keep = older.getId();
-        UUID move = newer.getId();
+        UUID keep = newer.getId();
+        UUID move = older.getId();
         var telegramAccount = telegramIsOlder ? older : newer;
         var webAccount = telegramIsOlder ? newer : older;
         jdbc.update("INSERT INTO bot_users(telegram_id, account_id) VALUES (?, ?)", 42L, telegramAccount.getId());
@@ -597,25 +598,26 @@ class WebRegistrationIntegrationTest {
                 .remnawaveId(42L).build()).getId();
         UUID webSubscription = subscriptions.saveAndFlush(RemnawaveSubscription.builder().account(webAccount)
                 .remnawaveId(43L).build()).getId();
-        UUID movedSubscription = telegramIsOlder ? webSubscription : telegramSubscription;
+        UUID movedSubscription = telegramIsOlder ? telegramSubscription : webSubscription;
+        UUID keptSubscription = telegramIsOlder ? webSubscription : telegramSubscription;
 
         balances.adjustAsAdmin(keep, 100);
         UUID payment = jdbc.queryForObject("""
                 INSERT INTO platega_payments(provider_payment_id, account_id, amount, currency, status, payment_method)
                 VALUES ('payment-merge', ?, 200, 'RUB', 'CONFIRMED', 'SBPQR') RETURNING id
-                """, UUID.class, move);
+                """, UUID.class, keep);
         UUID topUp = jdbc.queryForObject("""
                 INSERT INTO top_ups (account_id, value, top_up_source, platega_id)
                 VALUES (?, 200, 'EXTERNAL', ?) RETURNING id
-                """, UUID.class, move, payment);
+                """, UUID.class, keep, payment);
         UUID referralTopUp = jdbc.queryForObject("""
                 INSERT INTO top_ups (account_id, value, top_up_source, referral_id, source_payment_id, referral_level)
                 VALUES (?, 30, 'REFERRAL', ?, ?, 1) RETURNING id
-                """, UUID.class, keep, move, payment);
+                """, UUID.class, keep, keep, payment);
         UUID movedReferralTopUp = jdbc.queryForObject("""
                 INSERT INTO top_ups (account_id, value, top_up_source, referral_id, source_payment_id, referral_level)
                 VALUES (?, 25, 'REFERRAL', ?, ?, 1) RETURNING id
-                """, UUID.class, move, move, payment);
+                """, UUID.class, move, keep, payment);
         UUID purchase = jdbc.queryForObject("""
                 INSERT INTO purchases (account_id, remnawave_subscription_id, paid_amount, type, traffic_gb)
                 VALUES (?, ?, 50, 'TRAFFIC', 10) RETURNING id
@@ -624,7 +626,7 @@ class WebRegistrationIntegrationTest {
                 INSERT INTO withdrawals (account_id, amount, status, type, requisites)
                 VALUES (?, 40, 'IN_PROGRESS', 'CARD', 'test') RETURNING id
                 """, UUID.class, move);
-        jdbc.update("INSERT INTO balance_log (account_id, amount, type, top_up_id) VALUES (?, 200, 'TOP_UP_EXTERNAL', ?)", move, topUp);
+        jdbc.update("INSERT INTO balance_log (account_id, amount, type, top_up_id) VALUES (?, 200, 'TOP_UP_EXTERNAL', ?)", keep, topUp);
         jdbc.update("INSERT INTO balance_log (account_id, amount, type, top_up_id) VALUES (?, 30, 'TOP_UP_REFERRAL', ?)", keep, referralTopUp);
         jdbc.update("INSERT INTO balance_log (account_id, amount, type, top_up_id) VALUES (?, 25, 'TOP_UP_REFERRAL', ?)", move, movedReferralTopUp);
         jdbc.update("INSERT INTO balance_log (account_id, amount, type, purchase_id) VALUES (?, -50, 'TRAFFIC_PURCHASE', ?)", move, purchase);
@@ -649,12 +651,12 @@ class WebRegistrationIntegrationTest {
         assertNotEquals(code, jdbc.queryForObject("SELECT code_hash FROM web_telegram_links", String.class));
 
         enterCodeInBot(code);
-        assertThrows(WebAuthException.class, () -> telegramLinks.redeem(42L, code));
+        assertThrows(AccountLinkException.class, () -> telegramLinks.redeem(42L, code));
         assertFalse(accounts.existsById(move));
         assertEquals(keep, users.findById(webUser.getId()).orElseThrow().getAccountId());
         assertEquals(keep, telegramUsers.accountId(42L));
-        assertEquals(telegramSubscription, telegramUsers.subscriptionId(42L));
-        assertEquals(2, subscriptions.findByAccount_IdOrderByCreatedAtAscIdAsc(keep).size());
+        assertEquals(keptSubscription, telegramUsers.subscriptionId(42L));
+        assertEquals(1, subscriptions.findByAccount_IdOrderByCreatedAtAscIdAsc(keep).size());
         assertEquals(265, balances.balance(keep));
         assertEquals(keep, jdbc.queryForObject("SELECT account_id FROM platega_payments WHERE id = ?", UUID.class, payment));
         assertEquals(keep, jdbc.queryForObject("SELECT referral_id FROM top_ups WHERE id = ?", UUID.class, referralTopUp));
@@ -673,13 +675,14 @@ class WebRegistrationIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.balance").value(265))
                 .andExpect(jsonPath("$.telegramLinked").value(true))
-                .andExpect(jsonPath("$.subscriptions[*].id")
-                        .value(containsInAnyOrder(telegramSubscription.toString(), webSubscription.toString())));
+                .andExpect(jsonPath("$.subscriptions.length()").value(1))
+                .andExpect(jsonPath("$.subscriptions[0].id").value(keptSubscription.toString()))
+                .andExpect(jsonPath("$.mergeStatus").value("PENDING"));
         mvc.perform(post("/api/auth/link-telegram").header(HttpHeaders.AUTHORIZATION, "Bearer " + newToken))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error").value("telegram_already_linked"))
                 .andExpect(jsonPath("$.message").value("Telegram уже подключён к этому аккаунту."));
-        assertEquals("telegram_already_linked", assertThrows(WebAuthException.class,
+        assertEquals("telegram_already_linked", assertThrows(AccountLinkException.class,
                 () -> telegramLinks.issue(webUser.getId())).getError());
         verifyNoInteractions(remote, scheduler, sender);
     }
@@ -814,9 +817,9 @@ class WebRegistrationIntegrationTest {
         String first = telegramLinks.issue(webUser.getId()).code();
         String second = telegramLinks.issue(webUser.getId()).code();
         assertNotEquals(first, second);
-        assertThrows(WebAuthException.class, () -> telegramLinks.redeem(42L, first));
+        assertThrows(AccountLinkException.class, () -> telegramLinks.redeem(42L, first));
         when(clock.instant()).thenReturn(NOW.plusSeconds(300));
-        assertThrows(WebAuthException.class, () -> telegramLinks.redeem(42L, second));
+        assertThrows(AccountLinkException.class, () -> telegramLinks.redeem(42L, second));
         String current = telegramLinks.issue(webUser.getId()).code();
         try (var pool = Executors.newFixedThreadPool(2)) {
             var start = new CountDownLatch(1);
@@ -825,7 +828,7 @@ class WebRegistrationIntegrationTest {
                 try {
                     telegramLinks.redeem(id, current);
                     return true;
-                } catch (WebAuthException e) {
+                } catch (AccountLinkException e) {
                     assertEquals("invalid_telegram_code", e.getError());
                     return false;
                 }

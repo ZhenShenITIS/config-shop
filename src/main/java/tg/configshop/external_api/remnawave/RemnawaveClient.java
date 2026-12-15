@@ -15,6 +15,8 @@ public interface RemnawaveClient {
     RemnawaveUserResponse updateTrafficLimit (RemnawaveUserRef user, Long trafficLimitBytes);
     RemnawaveUserResponse resetUserTraffic (RemnawaveUserRef user);
     RemnawaveUserResponse updateTrafficLimitAndInternalSquads (RemnawaveUserRef user, Long trafficLimitBytes, List<String> activeInternalSquads);
+    RemnawaveUserResponse updateMergedSubscription(RemnawaveUserRef user, Instant expiry, long limit, List<String> squads);
+    void disableUser(RemnawaveUserRef user);
     void updateDeviceCount (RemnawaveUserRef user, int countOfDevices);
 
 

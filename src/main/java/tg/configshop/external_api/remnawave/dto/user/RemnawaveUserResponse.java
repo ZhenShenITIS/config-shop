@@ -13,6 +13,7 @@ public record RemnawaveUserResponse(
         String uuid,
         Long id,
         String username,
+        String status,
         Long telegramId,
         String shortUuid,
         Long trafficLimitBytes,

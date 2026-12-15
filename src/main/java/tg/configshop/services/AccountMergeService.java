@@ -6,6 +6,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import tg.configshop.constants.TopUpSource;
+import tg.configshop.exceptions.subscription.SubscriptionChangeInProgressException;
+import tg.configshop.repositories.SubscriptionMergeRepository;
+import tg.configshop.repositories.TopUpRepository;
+
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -13,6 +18,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AccountMergeService {
     private final JdbcClient jdbc;
+    private final TopUpRepository topUps;
+    private final SubscriptionMergeRepository merges;
 
     @Transactional(propagation = Propagation.MANDATORY)
     public UUID merge(UUID telegramAccount, UUID webAccount) {
@@ -22,8 +29,21 @@ public class AccountMergeService {
                 ORDER BY created_at, id FOR UPDATE
                 """).param("telegram", telegramAccount).param("web", webAccount).query(UUID.class).list();
         if (ordered.size() != 2) throw new IllegalStateException("Account to merge no longer exists");
-        UUID keep = ordered.getFirst();
-        UUID move = ordered.getLast();
+        UUID older = ordered.getFirst();
+        UUID younger = ordered.getLast();
+        boolean olderPaid = topUps.existsByAccount_IdAndTopUpSource(older, TopUpSource.EXTERNAL);
+        boolean youngerPaid = topUps.existsByAccount_IdAndTopUpSource(younger, TopUpSource.EXTERNAL);
+        UUID keep = youngerPaid && !olderPaid ? younger : older;
+        UUID move = keep.equals(older) ? younger : older;
+        if (merges.busy(keep) || merges.busy(move)) throw new SubscriptionChangeInProgressException();
+
+        UUID target = merges.current(keep);
+        UUID source = merges.current(move);
+        boolean combine = olderPaid && youngerPaid;
+        // A single paid subscription can simply follow its new owner.
+        if (source != null && (target != null || !combine)) {
+            merges.archive(source, target, combine);
+        }
 
         // The related rows must all finish with the same owner. Other transactions still check immediately.
         jdbc.sql("""
@@ -31,14 +51,6 @@ public class AccountMergeService {
                     v2_top_ups_referral_payment_fk, v2_balance_log_purchase_fk, v2_balance_log_top_up_fk,
                     v2_balance_log_withdrawal_fk, bot_users_preferred_subscription_fk DEFERRED
                 """).update();
-        jdbc.sql("""
-                UPDATE bot_users SET preferred_subscription_id = (
-                    SELECT id FROM remnawave_subscriptions WHERE account_id = :account
-                        AND (SELECT count(*) FROM remnawave_subscriptions WHERE account_id = :account) = 1
-                )
-                WHERE account_id = :account AND preferred_subscription_id IS NULL
-                """).param("account", telegramAccount).update();
-
         moveReferrals(keep, move);
         jdbc.sql("""
                 DELETE FROM promo_code_uses AS duplicate USING promo_code_uses AS existing
@@ -53,6 +65,11 @@ public class AccountMergeService {
                 "purchases", "top_ups", "withdrawals", "balance_log", "promo_code_uses", "support_messages"}) {
             moveReference(table, "account_id", keep, move);
         }
+        jdbc.sql("""
+                UPDATE bot_users SET preferred_subscription_id = (
+                    SELECT id FROM remnawave_subscriptions WHERE account_id = :keep AND NOT archived
+                ) WHERE account_id = :keep
+                """).param("keep", keep).update();
         moveReference("promo_codes", "referrer_id", keep, move);
         moveReference("top_ups", "referral_id", keep, move);
 

@@ -6,8 +6,18 @@ import org.springframework.transaction.annotation.Transactional;
 import tg.configshop.model.RemnawaveSubscription;
 import java.util.*;
 public interface RemnawaveSubscriptionRepository extends JpaRepository<RemnawaveSubscription, UUID> {
+    @Query("select s from RemnawaveSubscription s where s.account.id = :accountId and not s.archived order by s.createdAt, s.id")
     List<RemnawaveSubscription> findByAccount_IdOrderByCreatedAtAscIdAsc(UUID accountId);
+    @Query(value = "select exists(select 1 from subscription_merges where target_id = :id and status <> 'COMPLETED')", nativeQuery = true)
+    boolean mergePending(UUID id);
+    @Query(value = """
+            SELECT EXISTS (SELECT 1 FROM subscription_merges
+                WHERE source_id = :id OR (target_id = :id AND combine AND status IN ('PENDING','PREPARED')))
+            """, nativeQuery = true)
+    boolean webhookBlocked(UUID id);
+    @Query("select count(s) > 0 from RemnawaveSubscription s where s.account.id = :accountId and not s.archived")
     boolean existsByAccount_Id(UUID accountId);
+    @Query("select s from RemnawaveSubscription s where s.id = :subscriptionId and s.account.id = :accountId and not s.archived")
     Optional<RemnawaveSubscription> findByIdAndAccount_Id(UUID subscriptionId, UUID accountId);
     Optional<RemnawaveSubscription> findByRemnawaveId(Long remnawaveId);
     Optional<RemnawaveSubscription> findByRemnawaveUuid(String remnawaveUuid);

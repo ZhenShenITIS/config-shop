@@ -3,14 +3,11 @@ package tg.configshop.telegram;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
-import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import tg.configshop.dto.PromoActivation;
 import tg.configshop.dto.SubscriptionSummary;
-import tg.configshop.exceptions.promocode.PromoSubscriptionRequiredException;
 import tg.configshop.services.PaymentService;
 import tg.configshop.services.PromoCodeService;
 import tg.configshop.services.SubscriptionAccessService;
@@ -35,36 +32,17 @@ class TelegramPromoTest {
     private final User user = new User(42L, "Test", false);
 
     @Test
-    void multipleSubscriptionsRequireExplicitSelectionByTheSameUser() throws Exception {
-        var first = new SubscriptionSummary(UUID.randomUUID(), account, "First");
-        var second = new SubscriptionSummary(UUID.randomUUID(), account, "Second");
+    void appliesPromoToTheOnlySubscriptionWithoutSelection() throws Exception {
+        var sub = new SubscriptionSummary(UUID.randomUUID(), account, "First");
         when(users.accountId(42L)).thenReturn(account);
-        when(subscriptions.list(account)).thenReturn(List.of(first, second));
-        when(codes.activatePromoCode("FRIENDS", account, null)).thenThrow(new PromoSubscriptionRequiredException());
-        when(codes.activatePromoCode("FRIENDS", account, second.id())).thenReturn(
-                new PromoActivation.AccessDays(UUID.randomUUID(), second.id(), 15, PromoActivation.AccessDays.Status.PENDING, true));
+        when(subscriptions.list(account)).thenReturn(List.of(sub));
+        when(codes.activatePromoCode("FRIENDS", account, sub.id())).thenReturn(
+                new PromoActivation.AccessDays(UUID.randomUUID(), sub.id(), 15, PromoActivation.AccessDays.Status.PENDING, true));
         assertTrue(promo.activate(42, 42, "FRIENDS", true, client));
         var sent = ArgumentCaptor.forClass(SendMessage.class);
         verify(client).execute(sent.capture());
-        var markup = (InlineKeyboardMarkup) sent.getValue().getReplyMarkup();
-        String key = markup.getKeyboard().stream().flatMap(List::stream)
-                .filter(b -> b.getText().contains("Second")).findFirst().orElseThrow().getCallbackData();
-        assertTrue(key.length() <= 64);
-        var query = new CallbackQuery();
-        query.setData(key);
-        var message = mock(Message.class);
-        when(message.getChatId()).thenReturn(42L);
-        query.setMessage(message);
-        query.setFrom(new User(43L, "Other", false));
-        promo.processCallback(query, client);
-        verify(codes, never()).activatePromoCode(any(), any(), eq(second.id()));
-        query.setFrom(user);
-        promo.processCallback(query, client);
-        promo.processCallback(query, client);
-        verify(codes).activatePromoCode("FRIENDS", account, second.id());
-        verify(codes, never()).activatePromoCode(any(), any(), eq(first.id()));
-        verify(client, times(4)).execute(sent.capture());
-        assertEquals(1, sent.getAllValues().stream().filter(m -> m.getText().contains("реферальный промокод")).count());
+        assertNull(sent.getValue().getReplyMarkup());
+        assertTrue(sent.getValue().getText().contains("реферальный промокод"));
     }
 
     @Test

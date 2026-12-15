@@ -75,6 +75,8 @@ public class ConfirmTrafficPurchaseCallback implements Callback {
             }
         } catch (InsufficientBalanceException e) {
             sendInsufficientBalanceMessage(telegramClient, chatId, messageId);
+        } catch (tg.configshop.exceptions.subscription.SubscriptionChangeInProgressException e) {
+            throw new tg.configshop.telegram.SubscriptionSelectionException("Подписки объединяются. Попробуйте чуть позже.");
         } catch (TrafficPurchaseConflictException e) {
             sendPriceChanged(telegramClient, chatId, messageId, trafficGb);
         } catch (TrafficPackageNotFoundException e) {

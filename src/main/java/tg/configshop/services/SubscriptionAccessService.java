@@ -28,8 +28,14 @@ public class SubscriptionAccessService {
                 .orElseThrow(SubscriptionAccessException::new);
     }
 
+    public void requireNoMerge(UUID subscriptionId) {
+        if (subscriptions.mergePending(subscriptionId)) {
+            throw new tg.configshop.exceptions.subscription.SubscriptionChangeInProgressException();
+        }
+    }
+
     public RemnawaveSubscription requireExisting(UUID subscriptionId) {
-        return subscriptions.findById(subscriptionId)
+        return subscriptions.findById(subscriptionId).filter(s -> !s.isArchived())
                 .orElseThrow(() -> new IllegalArgumentException("Subscription not found"));
     }
 }

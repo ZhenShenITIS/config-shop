@@ -1,10 +1,7 @@
 package tg.configshop.web.registration;
 
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
-import io.github.bucket4j.Bandwidth;
-import io.github.bucket4j.Bucket;
-import io.github.bucket4j.Refill;
+import lombok.RequiredArgsConstructor;
+import tg.configshop.services.AttemptLimiter;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -12,9 +9,9 @@ import java.time.Duration;
 import java.util.UUID;
 
 @Component
+@RequiredArgsConstructor
 public class RegistrationRateLimiter {
-    private final Cache<String, Bucket> buckets = CacheBuilder.newBuilder()
-            .maximumSize(10_000).expireAfterAccess(Duration.ofHours(1)).build();
+    private final AttemptLimiter attempts;
 
     public void register(String address) {
         consume("register:" + address, 5, Duration.ofHours(1));
@@ -40,19 +37,12 @@ public class RegistrationRateLimiter {
         consume("reset-password:" + address, 30, Duration.ofMinutes(1));
     }
 
-    public void telegramCode(long telegramId) {
-        consume("telegram-code:" + telegramId, 5, Duration.ofMinutes(10));
-        consume("telegram-code", 60, Duration.ofMinutes(1));
-    }
-
     public void issueTelegramCode(UUID webUserId) {
         consume("issue-telegram-code:" + webUserId, 10, Duration.ofMinutes(1));
     }
 
     private void consume(String key, int capacity, Duration period) {
-        var bucket = buckets.asMap().computeIfAbsent(key, ignored -> Bucket.builder()
-                .addLimit(Bandwidth.classic(capacity, Refill.greedy(capacity, period))).build());
-        if (!bucket.tryConsume(1)) {
+        if (attempts.exceeded(key, capacity, period)) {
             throw new WebAuthException(HttpStatus.TOO_MANY_REQUESTS, "rate_limit_exceeded",
                     "Слишком много запросов. Попробуйте позже.");
         }

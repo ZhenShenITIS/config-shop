@@ -45,7 +45,7 @@ export function PromoCodeAction({ subscriptionId }: { subscriptionId?: string })
   }}>
     <Stack gap="sm">
       <Group align="flex-end">
-        <TextInput label="Промокод" description={subscriptionId ? 'Дни доступа начисляются на выбранную подписку.' : undefined}
+        <TextInput label="Промокод"
           value={code} onChange={event => {
             activation.reset();
             setCode(event.currentTarget.value);

@@ -1051,14 +1051,16 @@ components:
         expiresAt: { type: string, format: date-time }
     Dashboard:
       type: object
-      required: [accountId, email, balance, telegramLinked, subscriptions]
+      required: [accountId, email, balance, telegramLinked, subscriptions, mergeStatus]
       properties:
         accountId: { type: string, format: uuid }
         email: { type: string, format: email }
         balance: { type: integer, format: int64, description: Balance in rubles }
         telegramLinked: { type: boolean }
+        mergeStatus: { type: string, enum: [NONE, PENDING, REVIEW] }
         subscriptions:
           type: array
+          maxItems: 1
           items:
             type: object
             required: [id]

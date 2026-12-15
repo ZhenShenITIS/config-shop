@@ -278,7 +278,8 @@ public class SubscriptionChangeService {
     private SubscriptionChange advance(SubscriptionChange change) {
         if (!RETRYABLE.contains(change.getStatus()) || change.getNextAttemptAt().isAfter(Instant.now())) return change;
         try {
-            var subscription = subscriptions.requireExisting(change.getSubscriptionId());
+            // The migration can archive an already reserved renewal. The merge waits for it to finish.
+            var subscription = subscriptionRecords.findById(change.getSubscriptionId()).orElseThrow();
             boolean preparedNow = change.getStatus() == PREPARING;
             if (preparedNow) {
                 var current = readPanel(subscription);
@@ -288,8 +289,10 @@ public class SubscriptionChangeService {
                 change = apply(change, subscription, preparedNow);
             }
             if (change.getStatus() == APPLIED) {
-                reminders.rescheduleSubscriptionNotifications(subscription.getAccount().getId(), subscription.getId(),
-                        change.getTargetExpiry());
+                if (!subscription.isArchived()) {
+                    reminders.rescheduleSubscriptionNotifications(subscription.getAccount().getId(), subscription.getId(),
+                            change.getTargetExpiry());
+                }
                 change = setStatus(change.getId(), COMPLETED);
             }
             return change;
@@ -303,9 +306,10 @@ public class SubscriptionChangeService {
         try {
             return transaction.execute(tx -> {
                 var stored = changes.findById(change.getId()).orElseThrow();
-                // The subscription is the owner of the operation even after its account is merged.
-                var owner = subscriptions.requireExisting(stored.getSubscriptionId()).getAccount().getId();
-                var subscription = lockOwner(owner, stored.getSubscriptionId());
+                var subscription = subscriptionRecords.findById(stored.getSubscriptionId()).orElseThrow();
+                var owner = subscription.getAccount().getId();
+                accounts.findByIdWithLock(owner).orElseThrow(SubscriptionAccessException::new);
+                apiVersion.select(subscription.remnawaveRef());
                 var currentExpiry = current.expireAt().truncatedTo(ChronoUnit.MILLIS);
                 Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
                 var expiry = currentExpiry.isAfter(now) ? currentExpiry : now;
@@ -406,6 +410,7 @@ public class SubscriptionChangeService {
     }
 
     private void requireNoActiveChange(UUID subscriptionId) {
+        subscriptions.requireNoMerge(subscriptionId);
         if (changes.existsBySubscriptionIdAndStatusIn(subscriptionId, ACTIVE)) {
             throw new SubscriptionChangeInProgressException();
         }

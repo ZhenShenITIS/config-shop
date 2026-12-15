@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Group, Loader, Paper, Progress, SegmentedControl, Stack, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, Group, Loader, Paper, Progress, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Copy, History, LogOut, Send, Wallet } from 'lucide-react';
@@ -32,7 +32,9 @@ async function copy(value: string, success: string) {
 }
 
 export function DashboardPage() {
-  const dashboard = useGetDashboard();
+  const dashboard = useGetDashboard({
+    query: { refetchInterval: query => query.state.data?.mergeStatus === 'PENDING' ? 3000 : false },
+  });
 
   return <div className="dashboard-section">
     <div className="site-inner page-section">
@@ -50,15 +52,15 @@ function DashboardView({ account }: { account: Dashboard }) {
   const [search] = useSearchParams();
   const [drafts, setDrafts] = useState(() => loadRenewalDrafts(account.accountId));
   const draftsRef = useRef(drafts);
-  const purchaseTargets = [...account.subscriptions.map(({ id }) => id), initialAccessId];
+  const subscription = account.subscriptions[0];
+  const merging = account.mergeStatus === 'PENDING' || account.mergeStatus === 'REVIEW';
+  const purchaseTargets = subscription ? [subscription.id, initialAccessId] : [initialAccessId];
   const returning = purchaseTargets.find(id => search.has('topUp') && drafts[id]?.topUpId === search.get('topUp'));
   const [renewalId, setRenewalId] = useState(() => returning ? undefined : purchaseTargets.find(id => drafts[id]?.attempt));
-  const [selected, setSelected] = useState(returning ?? renewalId);
   const [renewalTopUp, setRenewalTopUp] = useState<{ subscriptionId: string; amount: number }>();
   const [leaving, setLeaving] = useState(false);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const subscription = account.subscriptions.find(({ id }) => id === selected) ?? account.subscriptions[0];
 
   function saveDraft(id: string, draft: RenewalDraft) {
     const next = { ...draftsRef.current, [id]: draft };
@@ -112,7 +114,6 @@ function DashboardView({ account }: { account: Dashboard }) {
       showStorageError();
     }
     void queryClient.invalidateQueries({ queryKey: getGetRenewalOptionsQueryKey(target) });
-    setSelected(target);
     setRenewalId(target);
   }
 
@@ -167,46 +168,44 @@ function DashboardView({ account }: { account: Dashboard }) {
           <CalendarClock className="tile-icon" size={24} strokeWidth={1.75} aria-hidden="true" />
           <Title order={2} size="h3">Доступ к VPN</Title>
         </Group>
-        {account.subscriptions.length > 1 && <SegmentedControl
-          aria-label="Выбрать подключение"
-          value={subscription?.id}
-          onChange={setSelected}
-          data={account.subscriptions.map(({ id }, index) => ({ value: id, label: 'Подключение ' + (index + 1) }))}
-        />}
+        {merging && (account.mergeStatus === 'REVIEW'
+          ? <Alert color="yellow">Объединение подписок требует проверки. Обратитесь в поддержку.</Alert>
+          : <Alert>Объединяем подписки. Срок и трафик обновятся автоматически.</Alert>)}
         {subscription
-          ? <SubscriptionView key={subscription.id} id={subscription.id} accountId={account.accountId} balance={account.balance}
+          ? <SubscriptionView key={subscription.id + account.mergeStatus} merging={merging}
+              id={subscription.id} accountId={account.accountId} balance={account.balance}
               hasRenewal={Boolean(drafts[subscription.id]?.attempt)} renew={() => openRenewal(subscription.id)} />
           : <Stack align="flex-start" gap="sm">
               <Text c="dimmed">У вас пока нет доступа к VPN.</Text>
-              <Button onClick={() => openRenewal(initialAccessId)}>
+              <Button disabled={merging} onClick={() => openRenewal(initialAccessId)}>
                 {drafts[initialAccessId]?.attempt ? 'Проверить покупку' : 'Купить доступ'}
               </Button>
             </Stack>}
-        {subscription && drafts[initialAccessId]?.attempt && (
+        {!merging && subscription && drafts[initialAccessId]?.attempt && (
           <Button variant="light" onClick={() => openRenewal(initialAccessId)}>Проверить первую покупку</Button>
         )}
-        <PromoCodeAction subscriptionId={subscription?.id} />
+        {!merging && <PromoCodeAction subscriptionId={subscription?.id} />}
       </Stack>
     </Paper>
     <Referrals accountId={account.accountId} balance={account.balance} />
-    {purchaseTargets.map((id, index) => drafts[id] && (
+    {!merging && purchaseTargets.map(id => drafts[id] && (
       <RenewalDialog key={id} id={id} balance={account.balance} draft={drafts[id]}
-        title={id === initialAccessId ? 'Покупка доступа' : account.subscriptions.length > 1
-          ? 'Продление подключения ' + (index + 1) : 'Продление доступа'}
+        title={id === initialAccessId ? 'Покупка доступа' : 'Продление доступа'}
         opened={renewalId === id} onChange={draft => saveDraft(id, draft)} onClose={() => setRenewalId(undefined)}
         onTopUp={(days, amount) => openRenewalTopUp(id, days, amount)} />
     ))}
   </Stack>;
 }
 
-function SubscriptionView({ id, accountId, balance, hasRenewal, renew }: {
+function SubscriptionView({ id, accountId, balance, hasRenewal, renew, merging }: {
+  merging: boolean;
   id: string;
   accountId: string;
   balance: number;
   hasRenewal: boolean;
   renew: () => void;
 }) {
-  const subscription = useGetSubscription(id);
+  const subscription = useGetSubscription(id, { query: { refetchOnMount: 'always' } });
   const awaitingFirstActivation = subscription.data && Date.parse(subscription.data.expiresAt) === 0;
   const renewButton = <Button variant="light" onClick={renew}>
     {hasRenewal ? 'Проверить продление' : awaitingFirstActivation ? 'Купить доступ' : 'Продлить'}
@@ -216,7 +215,7 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew }: {
     <ErrorAlert error={subscription.error} />
     <Group>
       <Button variant="light" onClick={() => void subscription.refetch()} loading={subscription.isFetching}>Повторить</Button>
-      {hasRenewal && renewButton}
+      {!merging && hasRenewal && renewButton}
       <TrafficPurchaseAction id={id} accountId={accountId} balance={balance} canStart={false} />
     </Group>
   </Stack>;
@@ -242,7 +241,7 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew }: {
           aria-label="Использовано трафика" />}
       </div>
     </div>
-    <Group>{renewButton}<TrafficPurchaseAction id={id} accountId={accountId} balance={balance} /></Group>
+    {!merging && <Group>{renewButton}<TrafficPurchaseAction id={id} accountId={accountId} balance={balance} /></Group>}
     {!awaitingFirstActivation && (link ? (
       <div className="connection-panel">
         <Stack gap="sm">
@@ -291,6 +290,11 @@ export function TelegramPage() {
   return <AuthCard title="Привязать Telegram" icon={Send}>
     {linked ? <Alert color="teal">Telegram уже подключён к этому аккаунту.</Alert> : (
       <>
+        <Alert color="yellow">
+          После привязки останется ссылка аккаунта с пополнениями. Если пополняли оба аккаунта или ни одного,
+          останется ссылка старшего аккаунта. Срок и трафик сложатся только при пополнениях на обоих.
+          Вторую ссылку нужно будет заменить на устройствах.
+        </Alert>
         <Text>В личном чате с ботом выберите «Подключить сайт» и введите код. Код действует 5 минут.</Text>
         <ErrorAlert error={issue.error ?? dashboard.error} />
         {code && <div className="link-code">

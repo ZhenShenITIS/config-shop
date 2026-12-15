@@ -16,6 +16,7 @@ import tg.configshop.external_api.remnawave.dto.user.UserTraffic;
 import tg.configshop.model.RemnawaveSubscription;
 import tg.configshop.repositories.RemnawaveSubscriptionRepository;
 import tg.configshop.services.ExternalTrafficService;
+import tg.configshop.services.TrafficLocks;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,18 +24,17 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.IntStream;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ExternalTrafficServiceImpl implements ExternalTrafficService {
     private static final long BYTES_IN_GIGABYTE = 1024L * 1024 * 1024;
-    private final Object[] trafficLocks = IntStream.range(0, 64).mapToObj(index -> new Object()).toArray();
 
     private final RemnawaveSubscriptionRepository subscriptionRepository;
     private final RemnawaveClient remnawaveClient;
     private final RemnawaveApiVersion apiVersion;
+    private final TrafficLocks trafficLocks;
 
     @Value("${remnawave.squads.whitelist-uuid}")
     private String whitelistSquadUuid;
@@ -58,7 +58,8 @@ public class ExternalTrafficServiceImpl implements ExternalTrafficService {
 
         RemnawaveSubscription subscription = getWebhookUser(event.user());
         RemnawaveUserRef remoteUser = subscription.remnawaveRef();
-        synchronized (trafficLock(subscription.getId())) {
+        synchronized (trafficLocks.forSubscription(subscription.getId())) {
+            if (subscription.isArchived() || subscriptionRepository.webhookBlocked(subscription.getId())) return;
             var current = remnawaveClient.getUser(remoteUser);
             long usedTrafficBytes = getUsedTrafficBytes(current);
             // A purchase may have reset usage or advanced the limit since Remnawave sent the event.
@@ -80,7 +81,7 @@ public class ExternalTrafficServiceImpl implements ExternalTrafficService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void applyTrafficPurchase(RemnawaveUserRef user, int trafficGb) {
         RemnawaveSubscription subscription = getSubscription(user);
-        synchronized (trafficLock(subscription.getId())) {
+        synchronized (trafficLocks.forSubscription(subscription.getId())) {
             addTraffic(subscription, trafficGb);
         }
     }
@@ -101,11 +102,7 @@ public class ExternalTrafficServiceImpl implements ExternalTrafficService {
             throw new IllegalStateException("Calculated Remnawave traffic limit must be positive");
         }
 
-        List<String> activeInternalSquads = replaceSquad(
-                getActiveInternalSquadUuids(remnawaveUser),
-                trafficLimitSquadUuid,
-                whitelistSquadUuid
-        );
+        List<String> activeInternalSquads = squadsAfterCredit(remnawaveUser);
 
         remnawaveClient.resetUserTraffic(remoteUser);
         remnawaveClient.updateTrafficLimitAndInternalSquads(remoteUser, newTrafficLimitBytes, activeInternalSquads);
@@ -114,8 +111,9 @@ public class ExternalTrafficServiceImpl implements ExternalTrafficService {
                 subscription.getId(), remoteUser, currentLimit, usedTrafficBytes, trafficGb, newTrafficLimitBytes, activeInternalSquads);
     }
 
-    private Object trafficLock(UUID subscriptionId) {
-        return trafficLocks[Math.floorMod(subscriptionId.hashCode(), trafficLocks.length)];
+    @Override
+    public List<String> squadsAfterCredit(RemnawaveUserResponse user) {
+        return replaceSquad(getActiveInternalSquadUuids(user), trafficLimitSquadUuid, whitelistSquadUuid);
     }
 
     private RemnawaveSubscription getSubscription(RemnawaveUserRef user) {

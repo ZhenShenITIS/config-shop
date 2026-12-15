@@ -35,7 +35,8 @@ public class WebDashboardController {
                 .orElseThrow(() -> new WebAuthException(HttpStatus.UNAUTHORIZED, "unauthorized", "Обновите сеанс."));
         var summaries = snapshot.subscriptions().stream()
                 .map(subscription -> new SubscriptionItem(subscription.id())).toList();
-        return new DashboardResponse(accountId, user.email(), snapshot.balance(), snapshot.linkedProfiles(), summaries);
+        return new DashboardResponse(accountId, user.email(), snapshot.balance(), snapshot.linkedProfiles(), summaries,
+                snapshot.mergeStatus());
     }
 
     @GetMapping("/subscriptions/{id}")
@@ -55,7 +56,7 @@ public class WebDashboardController {
     }
 
     public record DashboardResponse(UUID accountId, String email, long balance, boolean telegramLinked,
-                                    List<SubscriptionItem> subscriptions) { }
+                                    List<SubscriptionItem> subscriptions, String mergeStatus) { }
 
     public record SubscriptionItem(UUID id) { }
 

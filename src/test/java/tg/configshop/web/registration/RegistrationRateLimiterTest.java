@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class RegistrationRateLimiterTest {
     @Test
     void limitsRegistrationPerAddressAndKeepsOtherClientsAndOperationsIndependent() {
-        var limiter = new RegistrationRateLimiter();
+        var limiter = new RegistrationRateLimiter(new tg.configshop.services.AttemptLimiter());
         for (int i = 0; i < 5; i++) limiter.register("127.0.0.1");
         var failure = assertThrows(WebAuthException.class, () -> limiter.register("127.0.0.1"));
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, failure.getStatus());

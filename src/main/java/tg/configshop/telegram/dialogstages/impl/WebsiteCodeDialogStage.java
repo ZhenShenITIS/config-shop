@@ -19,8 +19,8 @@ import tg.configshop.constants.DialogStageName;
 import tg.configshop.repositories.UserStateRepository;
 import tg.configshop.telegram.callbacks.impl.other.BackToMenuCallback;
 import tg.configshop.telegram.dialogstages.DialogStage;
-import tg.configshop.web.registration.TelegramWebLinkService;
-import tg.configshop.web.registration.WebAuthException;
+import tg.configshop.services.AccountLinkService;
+import tg.configshop.exceptions.AccountLinkException;
 
 import java.util.Objects;
 
@@ -29,7 +29,7 @@ import java.util.Objects;
 @Slf4j
 public class WebsiteCodeDialogStage implements DialogStage {
     private final UserStateRepository states;
-    private final TelegramWebLinkService links;
+    private final AccountLinkService links;
     private final BackToMenuCallback menu;
 
     @Override
@@ -69,7 +69,9 @@ public class WebsiteCodeDialogStage implements DialogStage {
             links.redeem(telegramId, message.hasText() ? message.getText().trim() : "");
             states.put(telegramId, DialogStageName.NONE);
             text = "Сайт и Telegram привязаны к одному аккаунту.";
-        } catch (WebAuthException e) {
+        } catch (tg.configshop.exceptions.subscription.SubscriptionChangeInProgressException e) {
+            text = "Сначала дождитесь завершения операции с подпиской и повторите привязку.";
+        } catch (AccountLinkException e) {
             text = e.getMessage();
         } catch (DataAccessException e) {
             log.warn("Website account merge failed for Telegram user {}", telegramId, e);

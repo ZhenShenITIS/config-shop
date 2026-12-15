@@ -49,6 +49,7 @@ public class Account {
     @Builder.Default
     private Instant updatedAt = Instant.now();
 
+    @org.hibernate.annotations.SQLRestriction("not archived")
     @OneToMany(mappedBy = "account", fetch = FetchType.EAGER)
     @Builder.Default
     private java.util.List<RemnawaveSubscription> subscriptions = new java.util.ArrayList<>();

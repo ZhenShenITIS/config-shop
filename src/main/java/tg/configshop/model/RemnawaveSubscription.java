@@ -30,6 +30,7 @@ public class RemnawaveSubscription {
     @com.fasterxml.jackson.annotation.JsonIgnore
     @ManyToOne(optional = false)
     private Account account;
+    private boolean archived;
     private String shortId;
     private String remnawaveUuid;
     private Long remnawaveId;

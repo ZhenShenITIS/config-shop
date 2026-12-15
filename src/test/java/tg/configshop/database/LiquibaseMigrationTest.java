@@ -54,11 +54,11 @@ class LiquibaseMigrationTest {
             liquibase.update(new Contexts(), new LabelExpression());
         }
 
-        assertEquals(42, jdbc.queryForObject("""
+        assertEquals(43, jdbc.queryForObject("""
                 SELECT count(*) FROM pg_tables WHERE schemaname = 'public'
                 AND tablename NOT IN ('databasechangelog', 'databasechangeloglock')
                 """, Integer.class));
-        assertEquals(17, jdbc.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class));
+        assertEquals(18, jdbc.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM bot_users", Integer.class));
         jdbc.update("INSERT INTO promo_codes (code, access_days) VALUES ('DAYS', 7)");
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
@@ -83,7 +83,7 @@ class LiquibaseMigrationTest {
             liquibase.update(new Contexts(), new LabelExpression());
         }
 
-        assertEquals(17, jdbc.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class));
+        assertEquals(18, jdbc.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class));
         assertEquals("db/changelog/changes/001-initial-schema.sql",
                 jdbc.queryForObject("SELECT filename FROM databasechangelog WHERE id='001-initial-schema'", String.class));
         assertEquals(100L, jdbc.queryForObject("SELECT amount FROM promo_codes", Long.class));
@@ -140,6 +140,47 @@ class LiquibaseMigrationTest {
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "UPDATE web_refresh_tokens SET replaced_by_id=id WHERE id=?", tokenId));
         assertEntitiesMatchSchema();
+    }
+
+    @Test
+    void existingMultiSubscriptionsQueueOnlyOnceAndKeepOldestLink() throws Exception {
+        try (var lb = liquibase(MASTER)) {
+            lb.update(17, new Contexts(), new LabelExpression());
+        }
+        var paid = jdbc.queryForObject("INSERT INTO accounts DEFAULT VALUES RETURNING id", UUID.class);
+        var trial = jdbc.queryForObject("INSERT INTO accounts DEFAULT VALUES RETURNING id", UUID.class);
+        jdbc.update("""
+                INSERT INTO remnawave_subscriptions(account_id, remnawave_id, created_at)
+                VALUES (?, 1, now() - interval '1 day'), (?, 2, now()), (?, 3, now()),
+                       (?, 4, now() - interval '1 day'), (?, 5, now())
+                """, paid, paid, paid, trial, trial);
+        jdbc.update("""
+                INSERT INTO bot_users(telegram_id, account_id, preferred_subscription_id)
+                SELECT 77, account_id, id FROM remnawave_subscriptions WHERE remnawave_id = 2
+                """);
+        jdbc.update("""
+                WITH payment AS (
+                    INSERT INTO platega_payments(provider_payment_id, account_id, amount, currency, status, payment_method)
+                    VALUES ('old', ?, 100, 'RUB', 'CONFIRMED', 'SBPQR') RETURNING id, account_id
+                )
+                INSERT INTO top_ups(account_id, value, top_up_source, platega_id)
+                SELECT account_id, 100, 'EXTERNAL', id FROM payment
+                """, paid);
+        try (var lb = liquibase(MASTER)) {
+            lb.update(new Contexts(), new LabelExpression());
+            lb.update(new Contexts(), new LabelExpression());
+        }
+        assertEquals(java.util.List.of(1L, 4L), jdbc.queryForList(
+                "SELECT remnawave_id FROM remnawave_subscriptions WHERE NOT archived ORDER BY 1", Long.class));
+        assertEquals(1L, jdbc.queryForObject("""
+                SELECT remnawave_id FROM remnawave_subscriptions s JOIN bot_users b ON s.id=b.preferred_subscription_id
+                """, Long.class));
+        assertEquals(java.util.List.of(true, true, false), jdbc.queryForList("""
+                SELECT combine FROM subscription_merges m JOIN remnawave_subscriptions s ON s.id=m.source_id
+                ORDER BY s.remnawave_id
+                """, Boolean.class));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "INSERT INTO remnawave_subscriptions(account_id, remnawave_id) VALUES (?, 6)", paid));
     }
 
     @Test

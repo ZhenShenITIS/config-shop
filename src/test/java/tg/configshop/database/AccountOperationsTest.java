@@ -754,15 +754,15 @@ class AccountOperationsTest {
     void accessDaysExtendOnlySelectedSubscriptionAndRecoverAfterTimeout(boolean expired) {
         UUID owner = accountId(10);
         jdbc.update("update accounts set subscription_price_rate = 0.75 where id = ?", owner);
-        var selected = bean(RemnawaveSubscriptionRepository.class).saveAndFlush(
-                RemnawaveSubscription.builder().account(buyer.getAccount()).remnawaveId(501L).build());
+        var selected = buyer.getSubscription();
+        var other = user(11).getSubscription();
         var panel = bean(RemnawaveClient.class);
         var remoteExpiry = new AtomicReference<>(
                 Instant.parse(expired ? "2020-01-01T00:00:00Z" : "2090-01-01T00:00:00Z"));
         var initialExpiry = remoteExpiry.get();
         when(panel.getUser(selected.remnawaveRef())).thenAnswer(call -> {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
-            return RemnawaveUserResponse.builder().id(501L).expireAt(remoteExpiry.get()).build();
+            return RemnawaveUserResponse.builder().id(10L).expireAt(remoteExpiry.get()).build();
         });
         when(panel.updateSubscription(eq(selected.remnawaveRef()), any(), isNull())).thenAnswer(call -> {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
@@ -778,7 +778,7 @@ class AccountOperationsTest {
         assertEquals(AccessDays.Status.PENDING, activation.status());
         assertEquals(activation, promos.activatePromoCode("FREE11", owner, selected.getId()));
         assertThrows(PromoCodeAlreadyUsedException.class,
-                () -> promos.activatePromoCode("FREE11", owner, buyer.getSubscription().getId()));
+                () -> promos.activatePromoCode("FREE11", owner, other.getId()));
         assertTrue(promos.activationStatus(activation.operationId(), UUID.randomUUID()).isEmpty());
         assertTrue(bean(SubscriptionChangeService.class)
                 .renewalStatus(activation.operationId(), owner, selected.getId()).isEmpty());
@@ -803,7 +803,7 @@ class AccountOperationsTest {
         worker.retryPending();
         assertEquals(AccessDays.Status.APPLIED, promos.activationStatus(activation.operationId(), owner).orElseThrow().status());
         verify(panel).updateSubscription(selected.remnawaveRef(), target, null);
-        verify(panel, never()).getUser(buyer.getSubscription().remnawaveRef());
+        verify(panel, never()).getUser(other.remnawaveRef());
         verify(bean(tg.configshop.quartz.services.SchedulerService.class))
                 .rescheduleSubscriptionNotifications(owner, selected.getId(), target);
         assertEquals(0, bean(PurchaseRepository.class).count());
@@ -1082,7 +1082,7 @@ class AccountOperationsTest {
 
     @Test void purchaseChangesOnlySelectedSubscriptionWithoutChannel() {
         UUID id=bean(AccountService.class).createAccount(); var account=bean(AccountService.class).requireAccount(id);
-        var first=bean(RemnawaveSubscriptionRepository.class).saveAndFlush(RemnawaveSubscription.builder().account(account).remnawaveId(501L).build());
+        var first = buyer.getSubscription();
         var second=bean(RemnawaveSubscriptionRepository.class).saveAndFlush(RemnawaveSubscription.builder().account(account).remnawaveId(502L).build());
         balance.adjustAsAdmin(id,1000);
         var client=bean(tg.configshop.external_api.remnawave.RemnawaveClient.class);
@@ -1099,7 +1099,7 @@ class AccountOperationsTest {
         assertEquals(second.getId(),purchase.getRemnawaveSubscription().getId());
         verify(client).updateSubscription(second.remnawaveRef(),expiry.plusSeconds(30L*86400),0);
         verify(client,never()).getUser(first.remnawaveRef());
-        assertEquals(2,bean(SubscriptionAccessService.class).list(id).size());
+        assertEquals(1,bean(SubscriptionAccessService.class).list(id).size());
     }
 
     @ParameterizedTest @ValueSource(booleans = {true, false})
@@ -1137,7 +1137,8 @@ class AccountOperationsTest {
         assertEquals(221, balance.balance(owner));
         assertEquals(1, bean(PurchaseRepository.class).count());
 
-        UUID currentOwner = appliedBeforeTimeout ? moveAccount(owner) : owner;
+        assertThrows(SubscriptionChangeInProgressException.class, () -> moveAccount(owner));
+        UUID currentOwner = owner;
         jdbc.update("update subscription_changes set next_attempt_at = now() where id = ?", operation);
         var restartedService = new SubscriptionChangeService(bean(PlatformTransactionManager.class),
                 bean(SubscriptionChangeRepository.class), bean(SubscriptionAccessService.class),
@@ -1187,6 +1188,128 @@ class AccountOperationsTest {
         assertEquals(290, balance.balance(owner));
         assertEquals(1, bean(PurchaseRepository.class).count());
         verify(panel).updateSubscription(subscription.remnawaveRef(), target, 2);
+    }
+
+    @Test void migrationLetsPreviouslyReservedChangesFinishBeforeReadingSource() {
+        var source = buyer.getSubscription();
+        var owner = accountId(10);
+        var panel = bean(RemnawaveClient.class);
+        var start = Instant.parse("2090-01-01T00:00:00Z");
+        jdbc.update("INSERT INTO promo_codes(code, access_days) VALUES ('DAYS1', 1)");
+        bean(PromoCodeService.class).activatePromoCode("DAYS1", owner, source.getId());
+        jdbc.update("UPDATE remnawave_subscriptions SET archived=true WHERE id=?", source.getId());
+        var target = jdbc.queryForObject("""
+                INSERT INTO remnawave_subscriptions(account_id, remnawave_id) VALUES (?, 55) RETURNING id
+                """, UUID.class, owner);
+        jdbc.update("INSERT INTO subscription_merges(source_id, target_id, combine) VALUES (?, ?, true)",
+                source.getId(), target);
+        var merges = bean(SubscriptionMergeRepository.class);
+        assertTrue(merges.claim().isEmpty());
+        when(panel.getUser(source.remnawaveRef())).thenReturn(
+                RemnawaveUserResponse.builder().id(10L).expireAt(start).build());
+        when(panel.updateSubscription(source.remnawaveRef(), start.plusSeconds(86400), null)).thenReturn(
+                RemnawaveUserResponse.builder().id(10L).expireAt(start.plusSeconds(86400)).build());
+        bean(SubscriptionChangeWorker.class).retryPending();
+        assertEquals("COMPLETED", jdbc.queryForObject("SELECT status FROM subscription_changes", String.class));
+        assertEquals(source.getId(), merges.claim().orElseThrow().sourceId());
+        verifyNoInteractions(bean(tg.configshop.quartz.services.SchedulerService.class));
+    }
+
+    @Test void onlyUnpaidSubscriptionCannotBeTransferredToAnEmptyPayingAccount() {
+        var retained = bean(AccountService.class).createAccount();
+        externalTopUp(retained);
+        var result = new TransactionTemplate(bean(PlatformTransactionManager.class))
+                .execute(tx -> bean(AccountMergeService.class).merge(accountId(10), retained));
+        assertEquals(retained, result);
+        assertTrue(bean(SubscriptionAccessService.class).list(result).isEmpty());
+        var job = bean(SubscriptionMergeRepository.class).claim().orElseThrow();
+        assertNull(job.targetId());
+        assertFalse(job.combine());
+        assertEquals(buyer.getSubscription().getId(), job.sourceId());
+    }
+
+    private void externalTopUp(UUID account) {
+        jdbc.update("""
+                WITH payment AS (
+                    INSERT INTO platega_payments(provider_payment_id, account_id, amount, currency, status, payment_method)
+                    VALUES (?, ?, 100, 'RUB', 'CONFIRMED', 'SBPQR') RETURNING id, account_id
+                )
+                INSERT INTO top_ups(account_id, value, top_up_source, platega_id)
+                SELECT account_id, 100, 'EXTERNAL', id FROM payment
+                """, UUID.randomUUID().toString(), account);
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void mergeDiscardsNewerTrialWithoutChangingMainSubscription(boolean olderPaid) {
+        var retained = accountId(10);
+        var trial = user(20);
+        if (olderPaid) externalTopUp(retained);
+        credit(trial, 150);
+        var source = trial.getSubscription();
+        var panel = bean(RemnawaveClient.class);
+        when(panel.getUser(source.remnawaveRef())).thenReturn(
+                RemnawaveUserResponse.builder().id(20L).status("ACTIVE").build(),
+                RemnawaveUserResponse.builder().id(20L).status("DISABLED").build());
+        var result = new TransactionTemplate(bean(PlatformTransactionManager.class))
+                .execute(tx -> bean(AccountMergeService.class).merge(trial.getAccount().getId(), retained));
+        assertEquals(retained, result);
+        assertEquals(150L, balance.balance(result));
+        assertEquals(buyer.getSubscription().getId(), bean(SubscriptionAccessService.class).list(result).getFirst().id());
+        verifyNoInteractions(panel);
+        bean(SubscriptionMergeService.class).processPending();
+        verify(panel).disableUser(source.remnawaveRef());
+        verify(panel, never()).getUser(buyer.remnawaveRef());
+        verify(panel, never()).updateMergedSubscription(any(), any(), anyLong(), any());
+        assertEquals("COMPLETED", jdbc.queryForObject("select status from subscription_merges", String.class));
+    }
+
+    @Test void paidMergeRecoversLostResponseAndDoesNotRepeatCreditOrDisable() {
+        var owner = accountId(10);
+        var other = user(20);
+        externalTopUp(owner);
+        externalTopUp(other.getAccount().getId());
+        var kept = buyer.getSubscription();
+        var source = other.getSubscription();
+        var panel = bean(RemnawaveClient.class);
+        var secondaryExpiry = Instant.parse("2090-02-01T00:00:00.123Z");
+        var before = RemnawaveUserResponse.builder().id(10L).expireAt(Instant.EPOCH).trafficLimitBytes(500L)
+                .activeInternalSquads(List.of(new tg.configshop.external_api.remnawave.dto.squads.InternalSquad("limited", "limit")))
+                .build();
+        var after = RemnawaveUserResponse.builder().id(10L).expireAt(secondaryExpiry).trafficLimitBytes(800L).build();
+        var secondary = RemnawaveUserResponse.builder().id(20L).status("ACTIVE").expireAt(secondaryExpiry)
+                .trafficLimitBytes(400L).userTraffic(new tg.configshop.external_api.remnawave.dto.user.UserTraffic(100L, 100L)).build();
+        when(panel.getUser(kept.remnawaveRef())).thenReturn(before, after);
+        when(panel.getUser(source.remnawaveRef())).thenReturn(secondary, secondary,
+                RemnawaveUserResponse.builder().id(20L).status("DISABLED").build());
+        when(panel.updateMergedSubscription(kept.remnawaveRef(), secondaryExpiry, 800L, List.of("whitelist")))
+                .thenAnswer(call -> {
+                    assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+                    assertEquals(800L, jdbc.queryForObject("select target_limit from subscription_merges", Long.class));
+                    throw new ResourceAccessException("timeout after applying");
+                });
+        assertEquals(owner, new TransactionTemplate(bean(PlatformTransactionManager.class))
+                .execute(tx -> bean(AccountMergeService.class).merge(owner, other.getAccount().getId())));
+        assertThrows(SubscriptionChangeInProgressException.class, () -> bean(TrafficPackageService.class)
+                .buyTraffic(owner, kept.getId(), UUID.randomUUID(), 10, 10));
+        assertThrows(SubscriptionChangeInProgressException.class, () -> bean(SubscriptionChangeService.class)
+                .renewQuoted(UUID.randomUUID(), owner, kept.getId(), 30, 0, 179));
+        var worker = bean(SubscriptionMergeService.class);
+        worker.processPending();
+        assertEquals("PREPARED", jdbc.queryForObject("select status from subscription_merges", String.class));
+        var scheduler = bean(tg.configshop.quartz.services.SchedulerService.class);
+        doThrow(new IllegalStateException("scheduler unavailable")).doNothing()
+                .when(scheduler).rescheduleSubscriptionNotifications(owner, kept.getId(), secondaryExpiry);
+        jdbc.update("update subscription_merges set next_attempt_at=now()");
+        worker.processPending();
+        assertEquals("APPLIED", jdbc.queryForObject("select status from subscription_merges", String.class));
+        jdbc.update("update subscription_merges set next_attempt_at=now()");
+        worker.processPending();
+        worker.processPending();
+        assertEquals("COMPLETED", jdbc.queryForObject("select status from subscription_merges", String.class));
+        verify(panel).updateMergedSubscription(kept.remnawaveRef(), secondaryExpiry, 800L, List.of("whitelist"));
+        verify(panel).disableUser(source.remnawaveRef());
+        verify(panel, never()).resetUserTraffic(any());
+        verify(scheduler, times(2)).rescheduleSubscriptionNotifications(owner, kept.getId(), secondaryExpiry);
     }
 
     private UUID moveAccount(UUID currentOwner) {
@@ -1253,21 +1376,19 @@ class AccountOperationsTest {
         verify(panel, never()).updateSubscription(any(), any(), anyInt());
     }
 
-    @Test void webRenewalOfExpiredSubscriptionIsChargedOnceAndStatusFollowsItsOwner() {
+    @Test void webRenewalIsChargedOnceAndArchivedStatusIsHiddenAfterMerge() {
         var owner = accountId(10);
-        var account = buyer.getAccount();
-        var first = buyer.getSubscription();
-        var second = bean(RemnawaveSubscriptionRepository.class).saveAndFlush(
-                RemnawaveSubscription.builder().account(account).remnawaveId(501L).build());
+        var first = user(11).getSubscription();
+        var second = buyer.getSubscription();
         jdbc.update("update accounts set subscription_price_rate = 0.75 where id = ?", owner);
         credit(buyer, 400);
         var panel = bean(RemnawaveClient.class);
         var expiry = Instant.parse("2020-01-01T00:00:00Z");
         when(panel.getUser(second.remnawaveRef())).thenReturn(
-                RemnawaveUserResponse.builder().id(501L).expireAt(expiry).hwidDeviceLimit(2).build());
+                RemnawaveUserResponse.builder().id(10L).expireAt(expiry).hwidDeviceLimit(2).build());
         when(panel.updateSubscription(eq(second.remnawaveRef()), any(), eq(0))).thenAnswer(call -> {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
-            return RemnawaveUserResponse.builder().id(501L).expireAt(call.getArgument(1)).hwidDeviceLimit(0).build();
+            return RemnawaveUserResponse.builder().id(10L).expireAt(call.getArgument(1)).hwidDeviceLimit(0).build();
         });
 
         var renewal = bean(SubscriptionChangeService.class);
@@ -1290,7 +1411,9 @@ class AccountOperationsTest {
         assertTrue(renewal.renewalStatus(operation, UUID.randomUUID(), second.getId()).isEmpty());
         var currentOwner = moveAccount(owner);
         assertTrue(renewal.renewalStatus(operation, owner, second.getId()).isEmpty());
-        assertEquals(confirmed, renewal.renewalStatus(operation, currentOwner, second.getId()).orElseThrow());
+        assertTrue(renewal.renewalStatus(operation, currentOwner, second.getId()).isEmpty());
+        assertThrows(SubscriptionAccessException.class, () -> bean(SubscriptionAccessService.class)
+                .requireOwned(currentOwner, second.getId()));
         assertEquals(266, balance.balance(currentOwner));
         assertEquals(1, bean(PurchaseRepository.class).count());
         var purchase = bean(PurchaseRepository.class).findAll().getFirst();
@@ -1491,7 +1614,8 @@ class AccountOperationsTest {
             WithdrawalService.class, PaymentServiceImpl.class, PaymentPollingService.class, PaymentConfirmedListener.class, OperationsService.class,
             SubscriptionServiceImpl.class, SubscriptionPricing.class, TrafficPackageServiceImpl.class,
             ExternalSubscriptionService.class, ExternalTrafficServiceImpl.class, RegistrationServiceImpl.class, SubscriptionChangeService.class,
-            SubscriptionChangeWorker.class, AccountMergeService.class, AdminAccountService.class, AdminPromoCodeService.class})
+            SubscriptionChangeWorker.class, AccountMergeService.class, SubscriptionMergeRepository.class, SubscriptionMergeService.class,
+            TrafficLocks.class, AdminAccountService.class, AdminPromoCodeService.class})
     static class Config {
         @Bean LocalContainerEntityManagerFactoryBean entityManagerFactory(DataSource ds) {
             var factory = new LocalContainerEntityManagerFactoryBean(); factory.setDataSource(ds);

@@ -77,6 +77,21 @@ class RemnawaveClientTest {
 
     @ParameterizedTest
     @ValueSource(ints = {2, 3})
+    void updatesMergedLimitAndExpiryAndDisablesBySelectedIdentifier(int version) {
+        setup(version);
+        String identity = version == 2 ? "\"uuid\":\"old-user-uuid\"" : "\"id\":9876543210";
+        String identifier = version == 2 ? USER.uuid() : USER.id().toString();
+        expectJson(HttpMethod.PATCH, "/api/users", "{" + identity
+                + ",\"expireAt\":\"2026-10-01T00:00:00Z\",\"trafficLimitBytes\":123,\"activeInternalSquads\":[\"squad\"]}")
+                .andRespond(withSuccess(response(version), MediaType.APPLICATION_JSON));
+        expect(HttpMethod.POST, "/api/users/" + identifier + "/actions/disable").andRespond(withSuccess());
+        client.updateMergedSubscription(USER, EXPIRES, 123, List.of("squad"));
+        client.disableUser(USER);
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 3})
     void creationAndLookupByUsernameKeepTheirContract(int version) {
         setup(version);
         ReflectionTestUtils.setField(client, "freeTrafficGb", 10L);

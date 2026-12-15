@@ -91,6 +91,17 @@ class RemnawaveTrafficTest {
         verify(client, never()).updateTrafficLimitAndInternalSquads(any(), any(), any());
     }
 
+    @Test
+    void ignoresLateLimitedWebhookDuringMergeAndAfterArchival() {
+        when(repository.findByRemnawaveId(123L)).thenReturn(Optional.of(user));
+        when(repository.webhookBlocked(user.getId())).thenReturn(true);
+        var traffic = service(3);
+        traffic.handleLimitedWebhook(event(user.remnawaveRef()));
+        user.setArchived(true);
+        traffic.handleLimitedWebhook(event(user.remnawaveRef()));
+        verifyNoInteractions(client);
+    }
+
     private void reachedLimit() {
         when(client.getUser(user.remnawaveRef())).thenReturn(RemnawaveUserResponse.builder()
                 .trafficLimitBytes(1000L).userTraffic(new UserTraffic(1000L, 1000L))
@@ -98,7 +109,7 @@ class RemnawaveTrafficTest {
     }
 
     private ExternalTrafficServiceImpl service(int version) {
-        var service = new ExternalTrafficServiceImpl(repository, client, new RemnawaveApiVersion(version));
+        var service = new ExternalTrafficServiceImpl(repository, client, new RemnawaveApiVersion(version), new TrafficLocks());
         ReflectionTestUtils.setField(service, "whitelistSquadUuid", "whitelist");
         ReflectionTestUtils.setField(service, "trafficLimitSquadUuid", "limited");
         ReflectionTestUtils.setField(service, "limitGraceBytes", 1000L);

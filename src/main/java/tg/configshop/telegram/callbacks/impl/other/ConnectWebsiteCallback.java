@@ -48,7 +48,10 @@ public class ConnectWebsiteCallback implements Callback {
             if (error != null) return;
             states.put(telegramId, DialogStageName.WEBSITE_CODE);
             client.execute(SendMessage.builder().chatId(telegramId)
-                    .text("Введите шестизначный код со страницы «Привязать Telegram».")
+                    .text("Введите шестизначный код со страницы «Привязать Telegram».\n\n"
+                            + "Останется ссылка аккаунта с пополнениями. Если пополняли оба аккаунта или ни одного, "
+                            + "останется ссылка старшего аккаунта. Срок и трафик сложатся только при пополнениях на обоих. "
+                            + "Вторую ссылку на устройствах понадобится заменить.")
                     .replyMarkup(WebsiteCodeDialogStage.backButton()).build());
         } catch (TelegramApiException e) {
             throw new IllegalStateException("Cannot request website code", e);

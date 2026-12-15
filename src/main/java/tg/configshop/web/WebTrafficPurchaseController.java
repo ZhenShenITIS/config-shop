@@ -61,6 +61,9 @@ public class WebTrafficPurchaseController {
         } catch (InsufficientBalanceException e) {
             throw new WebAuthException(HttpStatus.PAYMENT_REQUIRED, "insufficient_balance",
                     "Недостаточно средств. Пополните баланс и повторите покупку.");
+        } catch (tg.configshop.exceptions.subscription.SubscriptionChangeInProgressException e) {
+            throw new WebAuthException(HttpStatus.CONFLICT, "subscription_busy",
+                    "Подписки объединяются. Попробуйте чуть позже.");
         } catch (TrafficPurchaseConflictException e) {
             throw new WebAuthException(HttpStatus.CONFLICT, "traffic_purchase_conflict",
                     "Условия покупки изменились. Проверьте сумму и подтвердите покупку ещё раз.");

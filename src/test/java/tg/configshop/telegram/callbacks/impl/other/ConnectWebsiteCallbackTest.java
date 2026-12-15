@@ -17,7 +17,7 @@ import tg.configshop.model.Account;
 import tg.configshop.model.BotUser;
 import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.dialogstages.impl.WebsiteCodeDialogStage;
-import tg.configshop.web.registration.TelegramWebLinkService;
+import tg.configshop.services.AccountLinkService;
 
 import java.util.UUID;
 
@@ -53,7 +53,7 @@ class ConnectWebsiteCallbackTest {
         long telegramId = 1_234_567_890L;
         when(users.getUser(telegramId)).thenReturn(BotUser.builder()
                 .account(Account.builder().id(UUID.randomUUID()).build()).build());
-        var links = mock(TelegramWebLinkService.class);
+        var links = mock(AccountLinkService.class);
         var menu = mock(BackToMenuCallback.class);
         var stage = new WebsiteCodeDialogStage(states, links, menu);
         callback.processCallback(query(telegramId, telegramId), client);
