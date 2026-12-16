@@ -106,7 +106,19 @@ jobs:
       needs.changes.outputs.subscription == 'true' && needs.test-web.result == 'success' &&
       (needs.changes.outputs.app != 'true' || needs.deploy-app.result == 'success') &&
       (needs.changes.outputs.web != 'true' || needs.deploy-web.result == 'success')
-    uses: ./.github/workflows/deploy-component.yml
-    with:
-      component: subscription
-    secrets: inherit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Deploy Subscription Page over SSH and su
+        env:
+          SUBPAGE_HOST: ${{ vars.SUBPAGE_HOST }}
+          SUBPAGE_PORT: ${{ vars.SUBPAGE_PORT || '22' }}
+          SUBPAGE_USER: ${{ vars.SUBPAGE_USER }}
+          SUBPAGE_DIR: ${{ vars.SUBPAGE_DIR }}
+          SUBPAGE_SSH_KEY: ${{ secrets.SUBPAGE_SSH_KEY }}
+          SUBPAGE_ROOT_PASSWORD: ${{ secrets.SUBPAGE_ROOT_PASSWORD }}
+          SUBPAGE_KNOWN_HOSTS: ${{ secrets.SUBPAGE_KNOWN_HOSTS }}
+        run: python3 scripts/deploy-subscription.py

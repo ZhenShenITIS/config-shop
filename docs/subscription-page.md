@@ -47,59 +47,82 @@ npm run dev:subscription
 [формат импорта](https://docs.incy.cc/deep-links/) и [перенос на ТВ](https://docs.incy.cc/tv-relay/).
 Настольные сборки INCY пока помечены разработчиком как pre-alpha.
 
+## Настройки GitHub Actions
+
+Задание `deploy-subscription` подключается к отдельной ноде. Укажите параметры
+репозитория в **Settings → Secrets and variables → Actions**.
+
+| Тип | Имя | Значение |
+|---|---|---|
+| Variable | `SUBPAGE_HOST` | SSH-адрес ноды, обслуживающей `tw1` |
+| Variable | `SUBPAGE_PORT` | Порт SSH, по умолчанию `22` |
+| Variable | `SUBPAGE_USER` | Обычный пользователь с доступом по ключу и возможностью выполнить `su - root` |
+| Variable | `SUBPAGE_DIR` | Абсолютный путь к Compose-проекту, например `/opt/remnawave/subscription`. Пустое значение отключает выкладку |
+| Secret | `SUBPAGE_SSH_KEY` | Приватный SSH-ключ без парольной фразы, с заголовком и последней строкой |
+| Secret | `SUBPAGE_ROOT_PASSWORD` | Пароль root на ноде подписки для `su` |
+| Secret | `SUBPAGE_KNOWN_HOSTS` | Необязательно. Проверенная запись ключа сервера в формате `known_hosts` |
+
+Пароль SSH-пользователя, `sudo`, членство в группе Docker и копия репозитория
+на ноде не требуются. Политика PAM должна разрешать этому пользователю
+`su - root` без интерактивного терминала. Значения `DEPLOY_*` относятся к магазину.
+
+При заданном `SUBPAGE_KNOWN_HOSTS` SSH строго проверяет ключ сервера.
+Без этого секрета используется `accept-new` с временным файлом. Ключ,
+полученный при определении архитектуры, проверяется при передаче образа.
+Каждый новый запуск заново доверяет первому ключу. Это создаёт риск передачи
+пароля root подменённому серверу. Для постоянной проверки сверяйте отпечаток
+через консоль ноды и сохраняйте [проверенную запись](ci-cd.md#2-проверка-ssh-ключа-сервера-магазина)
+для адреса и порта подписки.
+
 ## Первое подключение к существующему сервису
 
-В Compose панели работают `remnawave`, PostgreSQL и Valkey. Изменения нужны
-в отдельном проекте [Subscription Page](https://docs.rw/install/subscription-page/bundled).
-Проверьте, какой контейнер обслуживает `tw1`, его версию и каталог проекта.
+На ноде подписки проверьте каталог существующего сервиса
+[Subscription Page](https://docs.rw/install/subscription-page/separate-server).
+Если версия отличается от 8.0.1, проверьте совместимость с панелью.
+Сохраните действующие `.env`, адрес панели, API-токен, порт, сеть и правила nginx.
 
 ```bash
-docker ps --format '{{.Names}} {{.Image}}' | grep subscription
+su - root
 docker inspect remnawave-subscription-page --format '{{.Config.Image}} {{index .Config.Labels "com.docker.compose.project.working_dir"}}'
+cd /opt/remnawave/subscription
 ```
 
-Дальше предполагаются стандартное имя сервиса `remnawave-subscription-page`,
-существующий `docker-compose.yml` и его собственный `.env` в найденном каталоге.
-Если версия отличается, сначала проверьте совместимость с 8.0.1 на тестовой
-подписке. Оставьте текущие API-токен, адрес панели, порт, сеть и правила nginx.
-Убедитесь, что тома не перекрывают `/opt/app/frontend`. Пересоздание контейнера
-ненадолго прерывает открытие страницы и обновление подписок.
+Рядом с `docker-compose.yml` создайте `docker-compose.override.yml` со следующим
+содержимым из [файла проекта](../frontend/subscription/docker-compose.override.yml).
+Если override уже есть, объедините настройки. Для `compose.yaml` используйте
+имя `compose.override.yaml`.
 
-Из корня репозитория на сервере соберите образ и добавьте override.
-Замените путь в примере на найденный каталог. Если override уже существует,
-внесите в него поля `image` и `pull_policy` из нашего файла вручную, сохранив
-остальные настройки. Для основного файла `compose.yaml` используйте имя
-`compose.override.yaml`.
-
-```bash
-SUBPAGE_DIR=/opt/remnawave/subscription
-docker build -t crump-subpage:local -f frontend/subscription/Dockerfile frontend
-cp -n frontend/subscription/docker-compose.override.yml "$SUBPAGE_DIR/docker-compose.override.yml"
-cd "$SUBPAGE_DIR"
-docker compose config --images remnawave-subscription-page
+```yaml
+services:
+  remnawave-subscription-page:
+    image: crump-subpage:local
+    pull_policy: never
 ```
 
-Продолжайте, если команда вывела `crump-subpage:local`.
+Команда `docker compose config --images remnawave-subscription-page` должна
+вывести `crump-subpage:local`. Проверьте, что тома не перекрывают
+`/opt/app/frontend`. Первый запуск контейнера с новым образом выполняет CI.
+
+## Выкладка и откат
+
+При push в `module-arch` с изменениями инструкции GitHub Actions проверяет
+сборку, определяет архитектуру ноды через SSH и собирает образ для amd64
+или arm64. Скрипт `scripts/deploy-subscription.py` передаёт пароль root
+через стандартный ввод SSH. После успешного `su` скрипт `scripts/subscription-node.sh`
+проверяет Compose и сигнализирует о готовности принять поток `docker image save`.
+После загрузки сверяется SHA в метке образа. Compose обновляет только
+`remnawave-subscription-page` и ждёт здорового состояния до 90 секунд.
+
+После выкладки откройте ссылку тестовой подписки, сравните срок и трафик
+с панелью. Проверьте импорт в INCY и обновление подписки в другом клиенте.
+Изменять `SUB_PUBLIC_DOMAIN` и перевыпускать ссылки не требуется.
+
+Для отката уберите переменную `SUBPAGE_DIR`, удалите только добавленные поля override
+или переименуйте созданный для Crump файл в `docker-compose.override.yml.disabled`.
+Проверьте исходный образ командой `docker compose config --images remnawave-subscription-page`
+и выполните из каталога подписки следующую команду, если прежний образ
+сохранился на ноде.
 
 ```bash
 docker compose up -d --no-deps --no-build --pull never --wait --wait-timeout 90 remnawave-subscription-page
-docker compose ps remnawave-subscription-page
 ```
-
-Откройте ссылку тестовой подписки в браузере, сравните срок и трафик с панелью.
-Проверьте импорт в INCY и обновление уже добавленной подписки в другом клиенте.
-Изменять `SUB_PUBLIC_DOMAIN` и перевыпускать ссылки не требуется.
-
-## Автоматические обновления и откат
-
-Если сервис находится на той же VM, что и магазин, задайте GitHub Actions
-Variable `SUBPAGE_DIR` с абсолютным путём к его Compose-проекту.
-При следующем push с изменениями инструкции CI соберёт образ из проверенного
-коммита и обновит только этот сервис. Пустая переменная отключает выкладку
-инструкции. Подробнее в [CI/CD](ci-cd.md).
-
-Для отката уберите переменную, удалите только добавленные поля override
-или переименуйте созданный для Crump файл в `docker-compose.override.yml.disabled`.
-Проверьте исходный образ командой `docker compose config --images remnawave-subscription-page`
-и повторите команду `docker compose up` выше. Параметр `--pull never`
-предполагает, что прежний образ сохранился на сервере.
