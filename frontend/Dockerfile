@@ -6,6 +6,7 @@ RUN npm ci --no-audit --no-fund
 
 COPY api/openapi.yaml ../api/openapi.yaml
 COPY frontend/index.html frontend/orval.config.ts frontend/tsconfig.json frontend/vite.config.ts ./
+COPY frontend/public ./public
 COPY frontend/src ./src
 RUN npm run build
 

@@ -9,6 +9,8 @@
 !frontend/tsconfig.json
 !frontend/vite.config.ts
 !frontend/nginx.conf
+!frontend/public/
+!frontend/public/**
 !frontend/src/
 !frontend/src/**
 frontend/src/api/generated

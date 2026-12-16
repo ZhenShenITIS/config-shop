@@ -43,19 +43,26 @@ export function Referrals({ accountId, balance }: { accountId: string; balance: 
           <Stack gap="sm">
             <Text>Пригласите друзей по ссылке. Они получат 20 дней доступа при регистрации,
               а вы — процент с каждого пополнения баланса</Text>
-            <Table fz="sm" verticalSpacing="sm">
-              <Table.Thead>
-                <Table.Tr><Table.Th>Уровень</Table.Th><Table.Th ta="right">Рефералы</Table.Th>
-                  <Table.Th ta="right">Заработано</Table.Th></Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {overview.data.levels.map(row => <Table.Tr key={row.level}>
-                  <Table.Td>{row.level} <Text span size="sm" c="dimmed">· {row.percentage}%</Text></Table.Td>
-                  <Table.Td ta="right">{row.count}</Table.Td>
-                  <Table.Td ta="right" fw={700}>{money.format(row.earned)}</Table.Td>
-                </Table.Tr>)}
-              </Table.Tbody>
-            </Table>
+            <Table.ScrollContainer className="referral-stats" minWidth={0} type="native">
+              <Table fz={{ base: 'xs', xs: 'sm' }} verticalSpacing="sm">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Уровень</Table.Th>
+                    <Table.Th ta="right">Процент</Table.Th>
+                    <Table.Th ta="right">Рефералы</Table.Th>
+                    <Table.Th ta="right">Заработано</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {overview.data.levels.map(row => <Table.Tr key={row.level}>
+                    <Table.Td>{row.level}</Table.Td>
+                    <Table.Td ta="right">{row.percentage}%</Table.Td>
+                    <Table.Td ta="right">{row.count}</Table.Td>
+                    <Table.Td ta="right" fw={700}>{money.format(row.earned)}</Table.Td>
+                  </Table.Tr>)}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
           </Stack>
           <Withdrawals accountId={accountId} overview={overview.data} />
         </SimpleGrid>

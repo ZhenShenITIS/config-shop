@@ -491,10 +491,12 @@ form .crump-button[type="submit"] { min-height: 44px; }
   .features-grid { grid-template-columns: 1fr; margin-top: 24px; }
   .referral-banner { padding: 24px 20px; font-size: 16px; }
   .referral-banner .crump-button { font-size: 14px; padding-inline: 12px; }
+  .referral-stats { --table-horizontal-spacing: 4px; }
   .footer-brand, .footer-nav { gap: 16px; }
 }
 
 @media (max-width: 355px) {
+  .referral-stats { margin-inline: -12px; }
   .header-inner, .header-actions { gap: 4px; }
   .header-cta.crump-button { padding-inline: 8px; font-size: 12px; }
   .brand-logo { width: 30px; height: auto; }
