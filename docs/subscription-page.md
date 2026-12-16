@@ -87,10 +87,12 @@ docker inspect remnawave-subscription-page --format '{{.Config.Image}} {{index .
 cd /opt/remnawave/subscription
 ```
 
-Рядом с `docker-compose.yml` создайте `docker-compose.override.yml` со следующим
-содержимым из [файла проекта](../frontend/subscription/docker-compose.override.yml).
-Если override уже есть, объедините настройки. Для `compose.yaml` используйте
-имя `compose.override.yaml`.
+Для запущенного сервиса с официальным образом CI при первой выкладке
+создаёт рядом с `docker-compose.yml` файл `docker-compose.override.yml`
+из [шаблона проекта](../frontend/subscription/docker-compose.override.yml).
+Для `compose.yaml` используется имя `compose.override.yaml`.
+Если override уже есть, CI его сохраняет. В таком случае заранее добавьте
+в него следующие поля для сервиса подписки.
 
 ```yaml
 services:
@@ -99,7 +101,7 @@ services:
     pull_policy: never
 ```
 
-Команда `docker compose config --images remnawave-subscription-page` должна
+После установки override команда `docker compose config --images remnawave-subscription-page` должна
 вывести `crump-subpage:local`. Проверьте, что тома не перекрывают
 `/opt/app/frontend`. Первый запуск контейнера с новым образом выполняет CI.
 

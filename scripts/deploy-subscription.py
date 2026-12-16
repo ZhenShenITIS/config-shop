@@ -60,7 +60,8 @@ def deploy(temp):
     ], check=True)
 
     script = Path("scripts/subscription-node.sh").read_text()
-    command = shlex.join(["bash", "-c", script, "--", directory, revision, run_number])
+    override = Path("frontend/subscription/docker-compose.override.yml").read_text()
+    command = shlex.join(["bash", "-c", script, "--", directory, revision, run_number, override])
     remote = shlex.join(["su", "-", "root", "-c", command])
     # Never send binary data until su has consumed the password and the root
     # script has checked Compose. No PTY: no echo or newline conversions.
