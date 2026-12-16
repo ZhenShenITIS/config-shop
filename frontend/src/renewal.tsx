@@ -233,8 +233,8 @@ function OperationStatus({ operation, balance, initial, refreshTerms, topUp }: {
     case 'MANUAL_REVIEW':
       return <Alert color="yellow" role="status" title="Операция требует проверки">
         <Stack gap="xs">
-          <Text size="sm">{operation.charged ? 'Средства списаны.' : 'Списания не было.'}</Text>
-          {expiry && <Text size="sm">Доступ действует до {expiry}.</Text>}
+          <Text size="sm">{operation.charged ? 'Средства списаны' : 'Списания не было'}</Text>
+          {expiry && <Text size="sm">Доступ действует до {expiry}</Text>}
           <Text size="sm" style={{ overflowWrap: 'anywhere' }}>Номер операции {operation.id}</Text>
           <Text component={Link} to="/dashboard?view=support" size="sm" td="underline">Написать в поддержку</Text>
         </Stack>

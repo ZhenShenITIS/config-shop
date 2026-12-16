@@ -124,7 +124,7 @@ function AccountResult({ query, openChat }: { query: string; openChat: (chat: Ch
         {history.isPending ? <Loader size="sm" aria-label="Загружаем операции" />
           : history.isError ? <ErrorAlert error={history.error} />
           : history.data?.items.length ? <OperationRows items={history.data.items} />
-          : <Text c="dimmed">Операций пока нет.</Text>}
+          : <Text c="dimmed">Операций пока нет</Text>}
         <PageNav page={page} total={history.data?.totalPages} onChange={setPage} />
       </Stack>
     </Paper>
@@ -258,7 +258,7 @@ function Promos({ openAccount }: { openAccount: (id: string) => void }) {
               </Group>
             </li>;
           })}
-        </ul> : <Text c="dimmed">Промокодов пока нет.</Text>}
+        </ul> : <Text c="dimmed">Промокодов пока нет</Text>}
       <PageNav page={page} total={promos.data?.totalPages} onChange={setPage} />
     </Stack>
     {creating && <CreatePromo onClose={() => setCreating(false)} onCreated={() => {
@@ -322,7 +322,7 @@ function PromoUses({ promo, onClose, openAccount }: { promo: AdminPromo; onClose
             </button>
             <Text size="sm">{date.format(new Date(use.createdAt))}</Text>
           </li>)}
-        </ul> : <Text c="dimmed">Активаций пока нет.</Text>}
+        </ul> : <Text c="dimmed">Активаций пока нет</Text>}
       <PageNav page={page} total={uses.data?.totalPages} onChange={setPage} />
     </Stack>
   </Modal>;

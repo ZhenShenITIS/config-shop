@@ -79,7 +79,7 @@ export function HistoryPage() {
               <Button variant="light" onClick={() => void history.refetch()} loading={history.isFetching}>Повторить</Button>
             </Stack>
             : result?.items.length ? <OperationRows items={result.items} />
-            : <Text c="dimmed">{page === 0 ? 'У вас пока нет операций.' : 'На этой странице нет операций.'}</Text>}
+            : <Text c="dimmed">{page === 0 ? 'У вас пока нет операций' : 'На этой странице нет операций'}</Text>}
           {(page > 0 || (result?.totalPages ?? 0) > 1) &&
             <Group component="nav" aria-label="Страницы истории" justify="space-between" gap="xs">
               <Button variant="light" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Назад</Button>

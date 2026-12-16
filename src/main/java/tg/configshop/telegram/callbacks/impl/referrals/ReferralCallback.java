@@ -11,10 +11,11 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import tg.configshop.constants.ButtonText;
 import tg.configshop.constants.CallbackName;
-import tg.configshop.constants.MessageText;
 import tg.configshop.services.ReferralService;
 import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.callbacks.Callback;
+import tg.configshop.telegram.message_body.TelegramHtml;
+import tg.configshop.util.StringUtil;
 
 
 @Component
@@ -49,10 +50,10 @@ public class ReferralCallback implements Callback {
         text.append("\nДоступно к выводу — <b>").append(overview.availableAmount()).append(" ₽</b>")
                 .append("\n\n<b>Мои промокоды</b>\n");
         for (var code : overview.codes()) {
-            String safe = tg.configshop.util.StringUtil.getSafeHtmlString(code.code());
+            String safe = StringUtil.getSafeHtmlString(code.code());
+            String link = "https://t.me/" + botUsername + "?start=" + code.code();
             text.append("<code>").append(safe).append("</code> · активаций ").append(code.activations())
-                    .append("\n<code>https://t.me/").append(botUsername).append("?start=").append(safe)
-                    .append("</code>\n");
+                    .append("\n").append(TelegramHtml.copyableLink(link)).append("\n");
         }
 
         InlineKeyboardMarkup markup = InlineKeyboardMarkup.builder()

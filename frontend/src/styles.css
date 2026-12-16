@@ -259,17 +259,14 @@ h1, h2, h3, .wordmark, .nav-link {
 
 .page-title span { color: var(--crump-accent); }
 
-.auth-section {
+.auth-section, .dashboard-section {
   position: relative;
   isolation: isolate;
-  display: grid;
   flex: 1;
-  place-items: center;
-  padding: clamp(32px, 6vw, 80px) 16px;
   background: radial-gradient(ellipse at 50% 33%, #e9f6fc, transparent 66%), var(--crump-soft);
 }
 
-.auth-section::before {
+.auth-section::before, .dashboard-section::before {
   position: absolute;
   z-index: -1;
   inset: 0;
@@ -277,6 +274,12 @@ h1, h2, h3, .wordmark, .nav-link {
   background-size: 38px 38px;
   mask-image: radial-gradient(ellipse at 51% 27%, #000, transparent 70%);
   content: '';
+}
+
+.auth-section {
+  display: grid;
+  place-items: center;
+  padding: clamp(32px, 6vw, 80px) 16px;
 }
 
 .auth-card {
@@ -309,7 +312,13 @@ h1, h2, h3, .wordmark, .nav-link {
 form .crump-button[type="submit"] { min-height: 44px; }
 .dialog-title { font-family: var(--crump-display); color: var(--crump-ink); font-size: 20px; font-weight: 800; }
 
-.dashboard-section { flex: 1; background: var(--crump-soft); }
+.promo-layout, .promo-fields {
+  display: grid;
+  align-items: center;
+  gap: 16px;
+}
+.promo-layout { grid-template-columns: auto minmax(0, 620px); justify-content: space-between; }
+.promo-fields { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
 .dashboard-grid, .subscription-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .dashboard-grid > *, .subscriptions-card { min-width: 0; }
 .dashboard-card { border-color: #e5e5e5; }
@@ -468,6 +477,7 @@ form .crump-button[type="submit"] { min-height: 44px; }
   .site-inner { width: calc(100% - 32px); }
   .header-inner { min-height: 66px; gap: 8px; }
   .header-actions { gap: 8px; }
+  .promo-layout { grid-template-columns: minmax(0, 1fr); }
   .dashboard-grid, .subscription-stats { gap: 14px; }
 }
 
@@ -491,5 +501,5 @@ form .crump-button[type="submit"] { min-height: 44px; }
 }
 
 @media (max-width: 520px) {
-  .dashboard-grid, .subscription-stats { grid-template-columns: minmax(0, 1fr); }
+  .promo-fields, .dashboard-grid, .subscription-stats { grid-template-columns: minmax(0, 1fr); }
 }

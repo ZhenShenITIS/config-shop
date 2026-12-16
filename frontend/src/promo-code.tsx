@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Stack, TextInput } from '@mantine/core';
+import { Alert, Button, Stack, TextInput } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import {
@@ -44,23 +44,23 @@ export function PromoCodeAction({ subscriptionId }: { subscriptionId?: string })
     }
   }}>
     <Stack gap="sm">
-      <Group align="flex-end">
-        <TextInput label="Промокод"
+      <div className="promo-fields">
+        <TextInput aria-labelledby="promo-title" placeholder="Введите промокод" size="md"
           value={code} onChange={event => {
             activation.reset();
             setCode(event.currentTarget.value);
           }} maxLength={255} disabled={activation.isPending || processing} />
-        <Button type="submit" variant="light" loading={activation.isPending} disabled={!code.trim() || processing}>
+        <Button type="submit" loading={activation.isPending} disabled={!code.trim() || processing}>
           Активировать
         </Button>
-      </Group>
+      </div>
       <ErrorAlert error={activation.error ?? status.error} />
-      {processing && <Alert color="blue">{label} принят. Срок подписки обновится после обработки.</Alert>}
+      {processing && <Alert color="blue">{label} принят. Срок подписки обновится после обработки</Alert>}
       {result?.status === 'APPLIED' && <Alert color="teal">
-        {result.reward === 'BALANCE' ? 'Промокод применён. Баланс пополнен.'
-          : label + ' применён. Добавлено дней доступа — ' + result.days + '.'}
+        {result.reward === 'BALANCE' ? 'Промокод применён. Баланс пополнен'
+          : label + ' применён. Добавлено дней доступа — ' + result.days}
       </Alert>}
-      {result?.status === 'MANUAL_REVIEW' && <Alert color="yellow">Продление требует проверки. Обратитесь в поддержку.</Alert>}
+      {result?.status === 'MANUAL_REVIEW' && <Alert color="yellow">Продление требует проверки. Обратитесь в поддержку</Alert>}
     </Stack>
   </form>;
 }

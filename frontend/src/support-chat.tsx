@@ -59,7 +59,7 @@ export function AdminSupportChats({ selected, onSelect, onOpenAccount }: {
           <Button variant="light" onClick={() => void chats.refetch()}>Повторить</Button>
         </Stack>}
         {!chats.isPending && !chats.isError && !chats.data?.items.length
-          && <Text p="md" c="dimmed" size="sm">Диалоги не найдены.</Text>}
+          && <Text p="md" c="dimmed" size="sm">Диалоги не найдены</Text>}
         {chats.data?.items.map(chat => <UnstyledButton key={chat.accountId} className="support-chat-row"
           aria-current={selected?.accountId === chat.accountId ? 'true' : undefined} onClick={() => onSelect(chat)}>
           <Text truncate fw={700} title={chat.email}>{chat.email}</Text>
@@ -191,7 +191,7 @@ function ChatThread({ account, onBack, onOpenAccount }: {
         {history.hasNextPage && <Button variant="subtle" size="xs" mx="auto" loading={history.isFetchingNextPage}
           onClick={() => void loadOlder()}>Ранние сообщения</Button>}
         {history.isSuccess && items.length === 0
-          && <Text c="dimmed" size="sm">{account ? 'Переписка пока пуста.' : 'Опишите, чем вам помочь.'}</Text>}
+          && <Text c="dimmed" size="sm">{account ? 'Переписка пока пуста' : 'Опишите, чем вам помочь'}</Text>}
         <ol className="support-messages">
           {items.map(message => {
             const own = message.sender === (account ? 'SUPPORT' : 'CUSTOMER');

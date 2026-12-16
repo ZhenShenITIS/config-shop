@@ -145,7 +145,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         <PasswordInput label="Пароль" autoComplete={isRegister ? 'new-password' : 'current-password'}
           maxLength={72} minLength={isRegister ? 12 : undefined} required {...form.getInputProps('password')} />
         {isRegister && <TextInput label="Реферальный код" maxLength={255}
-          description="20 дней доступа с кодом, 5 дней без кода." value={form.values.referralCode}
+          description="20 дней доступа с кодом, 5 дней без кода" value={form.values.referralCode}
           onChange={event => {
             form.setFieldValue('referralCode', event.currentTarget.value);
             saveDraft(event.currentTarget.value);

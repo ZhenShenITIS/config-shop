@@ -15,6 +15,7 @@ import tg.configshop.dto.RemnawaveUser;
 import tg.configshop.services.ExternalSubscriptionService;
 import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.callbacks.Callback;
+import tg.configshop.telegram.message_body.TelegramHtml;
 
 @Component
 @RequiredArgsConstructor
@@ -84,11 +85,10 @@ public class SubscriptionCallback implements Callback {
 
     private String connectionInstructions(String url) {
         if (url == null) return "Ссылка для подключения пока недоступна.";
-        var escapedUrl = url.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
         return """
                 🔗 <b>Ссылка для подключения</b>
-                <pre><code class="копировать">%s</code></pre>
+                %s
                 Скопируйте ссылку. В VPN-клиенте с поддержкой подписок выберите добавление по URL или из буфера обмена.
-                """.formatted(escapedUrl);
+                """.formatted(TelegramHtml.copyableLink(url));
     }
 }

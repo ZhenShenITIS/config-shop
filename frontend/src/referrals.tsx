@@ -42,7 +42,7 @@ export function Referrals({ accountId, balance }: { accountId: string; balance: 
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl">
           <Stack gap="sm">
             <Text>Пригласите друзей по ссылке. Они получат 20 дней доступа при регистрации,
-              а вы — процент с каждого пополнения баланса.</Text>
+              а вы — процент с каждого пополнения баланса</Text>
             <Table fz="sm" verticalSpacing="sm">
               <Table.Thead>
                 <Table.Tr><Table.Th>Уровень</Table.Th><Table.Th ta="right">Рефералы</Table.Th>
@@ -102,7 +102,7 @@ function InvitationCodes({ codes }: Pick<ReferralOverview, 'codes'>) {
         },
       }))}>
         <Stack>
-          <TextInput label="Промокод" description="От 3 до 20 символов. Латинские буквы, цифры, дефис и подчёркивание."
+          <TextInput label="Промокод" description="От 3 до 20 символов. Латинские буквы, цифры, дефис и подчёркивание"
             placeholder="FRIENDS" maxLength={20} required {...form.getInputProps('code')} />
           <ErrorAlert error={create.error} />
           <Button type="submit" loading={create.isPending}>Создать код</Button>
@@ -213,7 +213,7 @@ function Withdrawals({ accountId, overview }: { accountId: string; overview: Ref
     </Stack>
     <Modal opened={dialog === 'list'} title="Мои заявки на вывод" centered onClose={() => setDialog(undefined)}>
       <Stack>
-        {items.length === 0 && <Text>Все заявки обработаны.</Text>}
+        {items.length === 0 && <Text>Все заявки обработаны</Text>}
         {items.map(item => <div key={item.id}>
           <Group justify="space-between"><Text fw={700}>{money.format(item.amount)}</Text>
             <Text size="sm">В обработке</Text></Group>
@@ -228,7 +228,7 @@ function Withdrawals({ accountId, overview }: { accountId: string; overview: Ref
       title={dialog === 'confirm' ? 'Проверьте заявку' : 'Вывод средств'}>
       {dialog === 'confirm' && attempt ? <Stack>
         <Text fw={700}>{money.format(attempt.amount)} · USDT TRC20</Text>
-        {unresolved && !submit.isPending && <Text size="sm">Повторная отправка с тем же номером не спишет деньги дважды.</Text>}
+        {unresolved && !submit.isPending && <Text size="sm">Повторная отправка с тем же номером не спишет деньги дважды</Text>}
         <Text style={{ overflowWrap: 'anywhere' }}>{attempt.wallet}</Text>
         <ErrorAlert error={submit.error} />
         <Group>

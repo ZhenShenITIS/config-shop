@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Group, Loader, Paper, Progress, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Copy, History, LogOut, Send, Wallet } from 'lucide-react';
+import { CalendarClock, Check, Copy, History, LogOut, Send, Ticket, Wallet } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -46,6 +46,11 @@ export function DashboardPage() {
             </Stack>}
     </div>
   </div>;
+}
+
+function ActiveStatus({ children }: { children: string }) {
+  return <Badge color="sky" variant="light" size="xl" w="9rem" fz="sm" fw={650} tt="none" mt="xs"
+    leftSection={<Check size={16} aria-hidden="true" />}>{children}</Badge>;
 }
 
 function DashboardView({ account }: { account: Dashboard }) {
@@ -158,7 +163,7 @@ function DashboardView({ account }: { account: Dashboard }) {
         <Send className="tile-icon" size={24} strokeWidth={1.75} aria-hidden="true" />
         <Title order={2} size="h4" mt="md">Telegram</Title>
         {account.telegramLinked
-          ? <Badge color="teal" variant="light" mt="xs">Подключён</Badge>
+          ? <ActiveStatus>Подключён</ActiveStatus>
           : <Button component={Link} to="/link-telegram.html" variant="outline" mt="sm">Привязать Telegram</Button>}
       </Paper>
     </div>
@@ -176,7 +181,7 @@ function DashboardView({ account }: { account: Dashboard }) {
               id={subscription.id} accountId={account.accountId} balance={account.balance}
               hasRenewal={Boolean(drafts[subscription.id]?.attempt)} renew={() => openRenewal(subscription.id)} />
           : <Stack align="flex-start" gap="sm">
-              <Text c="dimmed">У вас пока нет доступа к VPN.</Text>
+              <Text c="dimmed">У вас пока нет доступа к VPN</Text>
               <Button disabled={merging} onClick={() => openRenewal(initialAccessId)}>
                 {drafts[initialAccessId]?.attempt ? 'Проверить покупку' : 'Купить доступ'}
               </Button>
@@ -184,9 +189,17 @@ function DashboardView({ account }: { account: Dashboard }) {
         {!merging && subscription && drafts[initialAccessId]?.attempt && (
           <Button variant="light" onClick={() => openRenewal(initialAccessId)}>Проверить первую покупку</Button>
         )}
-        {!merging && <PromoCodeAction subscriptionId={subscription?.id} />}
       </Stack>
     </Paper>
+    {!merging && <Paper component="section" className="dashboard-card" withBorder radius="lg" aria-labelledby="promo-title">
+      <div className="promo-layout">
+        <Group gap="sm">
+          <Ticket className="tile-icon" size={24} aria-hidden="true" />
+          <Title id="promo-title" order={2} size="h3">Промокод</Title>
+        </Group>
+        <PromoCodeAction subscriptionId={subscription?.id} />
+      </div>
+    </Paper>}
     <Referrals accountId={account.accountId} balance={account.balance} />
     {!merging && purchaseTargets.map(id => drafts[id] && (
       <RenewalDialog key={id} id={id} balance={account.balance} draft={drafts[id]}
@@ -230,7 +243,8 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew, merging }
           ? <Badge color="gray" variant="light" mt="xs">Доступ ещё не активирован</Badge>
           : <>
               <Text fw={600}>{date.format(new Date(expiresAt))}</Text>
-              <Badge color={active ? 'teal' : 'gray'} variant="light" mt="xs">{active ? 'Действует' : 'Истёк'}</Badge>
+              {active ? <ActiveStatus>Действует</ActiveStatus>
+                : <Badge color="gray" variant="light" size="xl" mt="xs">Истёк</Badge>}
             </>}
       </div>
       <div>
@@ -246,7 +260,7 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew, merging }
       <div className="connection-panel">
         <Stack gap="sm">
           <Title order={3} size="h4">Подключение</Title>
-          <Text size="sm" c="dimmed">Скопируйте ссылку. В VPN-клиенте с поддержкой подписок выберите добавление по URL или из буфера обмена.</Text>
+          <Text size="sm" c="dimmed">Скопируйте ссылку. В VPN-клиенте с поддержкой подписок выберите добавление по URL или из буфера обмена</Text>
           <Group>
             <Button variant="light" leftSection={<Copy size={16} />} onClick={() => void copy(link, 'Ссылка скопирована')}>Скопировать ссылку</Button>
           </Group>
@@ -295,7 +309,7 @@ export function TelegramPage() {
           останется ссылка старшего аккаунта. Срок и трафик сложатся только при пополнениях на обоих.
           Вторую ссылку нужно будет заменить на устройствах.
         </Alert>
-        <Text>В личном чате с ботом выберите «Подключить сайт» и введите код. Код действует 5 минут.</Text>
+        <Text>В личном чате с ботом выберите «Подключить сайт» и введите код. Код действует 5 минут</Text>
         <ErrorAlert error={issue.error ?? dashboard.error} />
         {code && <div className="link-code">
           <output aria-label="Код привязки" aria-live="polite">{code}</output>
