@@ -56,7 +56,7 @@ public class ReferralCallback implements Callback {
             String link = "https://t.me/" + botUsername + "?start=" + code.code();
             text.append("\n\n").append(StringUtil.getSafeHtmlString(code.code()))
                     .append(" · активаций ").append(code.activations())
-                    .append("\n\n").append(TelegramLinks.anchor(link));
+                    .append("\n").append(TelegramLinks.codeBlock(link));
             TelegramLinks.copyButton(code.code(), link).ifPresent(buttons::add);
         }
         if (!buttons.isEmpty()) {

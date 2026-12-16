@@ -27,7 +27,7 @@ import static org.mockito.Mockito.when;
 
 class ReferralCallbackTest {
     @Test
-    void displaysClickableLinksAndCopyInstructions() throws Exception {
+    void displaysInvitationLinksInCodeBlocksWithCopyInstructions() throws Exception {
         var result = referralMessage(List.of(
                 new ReferralOverview.Code("FRIENDS", 3), new ReferralOverview.Code("MY_CHANNEL", 0)));
         assertEquals("HTML", result.getParseMode());
@@ -37,12 +37,10 @@ class ReferralCallbackTest {
                 <b>Мои промокоды</b>
 
                 FRIENDS · активаций 3
-
-                <a href="https://t.me/crump_bot?start=FRIENDS">https://t.me/crump_bot?start=FRIENDS</a>
+                <pre><code class="копировать">https://t.me/crump_bot?start=FRIENDS</code></pre>
 
                 MY_CHANNEL · активаций 0
-
-                <a href="https://t.me/crump_bot?start=MY_CHANNEL">https://t.me/crump_bot?start=MY_CHANNEL</a>
+                <pre><code class="копировать">https://t.me/crump_bot?start=MY_CHANNEL</code></pre>
 
                 <i>Для копирования пригласительной ссылки нажмите на кнопку с нужным кодом ниже:</i>"""));
     }
