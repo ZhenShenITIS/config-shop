@@ -28,8 +28,40 @@ import static org.mockito.Mockito.when;
 
 class SubscriptionCallbackTest {
     @Test
-    void connectionShowsTheUrlInACodeBlockAndImportInstructions() throws Exception {
+    void connectionOpensInstructionsFromAQuoteAndCopiesTheRawUrl() throws Exception {
         String rawUrl = "https://example.com/subscription-id?x=1&y=2";
+        var result = subscriptionMessage(rawUrl);
+        assertEquals("HTML", result.getParseMode());
+        String escaped = "https://example.com/subscription-id?x=1&amp;y=2";
+        assertTrue(result.getText().contains(
+                "<blockquote><a href=\"" + escaped + "\">" + escaped + "</a></blockquote>"));
+        assertTrue(result.getText().contains("открыть инструкцию"));
+        assertTrue(result.getText().contains("из буфера обмена"));
+        assertEquals("42", result.getChatId());
+        assertEquals(10, result.getMessageId());
+        var rows = result.getReplyMarkup().getKeyboard();
+        assertEquals(3, rows.size());
+        var copy = rows.getFirst().getFirst();
+        assertEquals("Скопировать ссылку", copy.getText());
+        assertEquals(rawUrl, copy.getCopyText().getText());
+        assertEquals(CallbackName.BUY_MENU.getCallbackName(), rows.get(1).getFirst().getCallbackData());
+    }
+
+    @Test
+    void keepsLongUrlsIntactAndOmitsInvalidCopyButtons() throws Exception {
+        String prefix = "https://example.com/";
+        String limit = prefix + "a".repeat(256 - prefix.length());
+        assertEquals(limit, subscriptionMessage(limit).getReplyMarkup().getKeyboard()
+                .getFirst().getFirst().getCopyText().getText());
+        var longer = subscriptionMessage(limit + "b");
+        assertTrue(longer.getText().contains(limit + "b</a></blockquote>"));
+        assertEquals(2, longer.getReplyMarkup().getKeyboard().size());
+        var missing = subscriptionMessage(null);
+        assertTrue(missing.getText().contains("Ссылка для подключения пока недоступна"));
+        assertEquals(2, missing.getReplyMarkup().getKeyboard().size());
+    }
+
+    private EditMessageText subscriptionMessage(String rawUrl) throws Exception {
         long userId = 42L;
         BotUser botUser = tg.configshop.TestUsers.user(userId, "remote-user", 123L);
         var accountId = botUser.getAccount().getId();
@@ -58,14 +90,7 @@ class SubscriptionCallbackTest {
 
         var edit = ArgumentCaptor.forClass(EditMessageText.class);
         verify(telegram).execute(edit.capture());
-        var result = edit.getValue();
-        assertTrue(result.getText().contains(
-                "<pre><code class=\"копировать\">https://example.com/subscription-id?x=1&amp;y=2</code></pre>"));
-        assertTrue(result.getText().contains("из буфера обмена"));
-        assertEquals("42", result.getChatId());
-        assertEquals(10, result.getMessageId());
-        assertEquals(2, result.getReplyMarkup().getKeyboard().size());
-        assertEquals(CallbackName.BUY_MENU.getCallbackName(),
-                result.getReplyMarkup().getKeyboard().getFirst().getFirst().getCallbackData());
+        edit.getValue().validate();
+        return edit.getValue();
     }
 }

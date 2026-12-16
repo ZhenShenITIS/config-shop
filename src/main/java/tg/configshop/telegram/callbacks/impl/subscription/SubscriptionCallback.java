@@ -15,7 +15,7 @@ import tg.configshop.dto.RemnawaveUser;
 import tg.configshop.services.ExternalSubscriptionService;
 import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.callbacks.Callback;
-import tg.configshop.telegram.message_body.TelegramHtml;
+import tg.configshop.telegram.message_body.TelegramLinks;
 
 @Component
 @RequiredArgsConstructor
@@ -51,8 +51,10 @@ public class SubscriptionCallback implements Callback {
                 connectionInstructions(remoteUser.subscriptionUrl())
         ).replace("/ 0.00", "/ ∞").replace("/ 0,00", "/ ∞");
 
-
-        InlineKeyboardMarkup markup = InlineKeyboardMarkup.builder()
+        var keyboard = InlineKeyboardMarkup.builder();
+        TelegramLinks.copyButton("Скопировать ссылку", remoteUser.subscriptionUrl())
+                .map(InlineKeyboardRow::new).ifPresent(keyboard::keyboardRow);
+        InlineKeyboardMarkup markup = keyboard
                 .keyboardRow(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
                                 .text(ButtonText.BUY_SUB.getText())
@@ -87,8 +89,8 @@ public class SubscriptionCallback implements Callback {
         if (url == null) return "Ссылка для подключения пока недоступна.";
         return """
                 🔗 <b>Ссылка для подключения</b>
-                %s
-                Скопируйте ссылку. В VPN-клиенте с поддержкой подписок выберите добавление по URL или из буфера обмена.
-                """.formatted(TelegramHtml.copyableLink(url));
+                <blockquote>%s</blockquote>
+                Нажмите на ссылку, чтобы открыть инструкцию. Для ручной настройки скопируйте ссылку и добавьте её в VPN-клиент из буфера обмена.
+                """.formatted(TelegramLinks.anchor(url));
     }
 }

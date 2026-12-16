@@ -14,9 +14,10 @@ import tg.configshop.constants.CallbackName;
 import tg.configshop.services.ReferralService;
 import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.callbacks.Callback;
-import tg.configshop.telegram.message_body.TelegramHtml;
+import tg.configshop.telegram.message_body.TelegramLinks;
 import tg.configshop.util.StringUtil;
 
+import java.util.ArrayList;
 
 @Component
 @RequiredArgsConstructor
@@ -44,19 +45,29 @@ public class ReferralCallback implements Callback {
                 .append("Пригласите друзей по ссылке. При регистрации они получат 20 дней доступа. ")
                 .append("За пополнения баланса вы получаете процент.\n\n");
         for (var level : overview.levels()) {
-            text.append("%d-й уровень (%d%%) · %d чел. · %d ₽\n".formatted(
+            text.append("%d-й уровень (%d%%) · %d чел. · %d ₽\n\n".formatted(
                     level.level(), level.percentage(), level.count(), level.earned()));
         }
-        text.append("\nДоступно к выводу — <b>").append(overview.availableAmount()).append(" ₽</b>")
-                .append("\n\n<b>Мои промокоды</b>\n");
+        text.append("Доступно к выводу — <b>").append(overview.availableAmount()).append(" ₽</b>");
+
+        var buttons = new ArrayList<InlineKeyboardButton>();
+        if (!overview.codes().isEmpty()) text.append("\n\n<b>Мои промокоды</b>");
         for (var code : overview.codes()) {
-            String safe = StringUtil.getSafeHtmlString(code.code());
             String link = "https://t.me/" + botUsername + "?start=" + code.code();
-            text.append("<code>").append(safe).append("</code> · активаций ").append(code.activations())
-                    .append("\n").append(TelegramHtml.copyableLink(link)).append("\n");
+            text.append("\n\n").append(StringUtil.getSafeHtmlString(code.code()))
+                    .append(" · активаций ").append(code.activations())
+                    .append("\n\n").append(TelegramLinks.anchor(link));
+            TelegramLinks.copyButton(code.code(), link).ifPresent(buttons::add);
+        }
+        if (!buttons.isEmpty()) {
+            text.append("\n\n<i>Для копирования пригласительной ссылки нажмите на кнопку с нужным кодом ниже:</i>");
         }
 
-        InlineKeyboardMarkup markup = InlineKeyboardMarkup.builder()
+        var keyboard = InlineKeyboardMarkup.builder();
+        for (int i = 0; i < buttons.size(); i += 2) {
+            keyboard.keyboardRow(new InlineKeyboardRow(buttons.subList(i, Math.min(i + 2, buttons.size()))));
+        }
+        InlineKeyboardMarkup markup = keyboard
                 .keyboardRow(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
                                 .text(ButtonText.WITHDRAW.getText())
