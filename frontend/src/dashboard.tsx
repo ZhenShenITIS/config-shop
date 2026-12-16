@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Group, Loader, Paper, Progress, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Check, Copy, History, LogOut, Send, Ticket, Wallet } from 'lucide-react';
+import { CalendarClock, Check, Copy, ExternalLink, History, LogOut, Send, Ticket, Wallet } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -260,8 +260,11 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew, merging }
       <div className="connection-panel">
         <Stack gap="sm">
           <Title order={3} size="h4">Подключение</Title>
-          <Text size="sm" c="dimmed">Скопируйте ссылку. В VPN-клиенте с поддержкой подписок выберите добавление по URL или из буфера обмена</Text>
+          <Text size="sm" c="dimmed">Откройте страницу подписки с инструкцией или скопируйте ссылку и добавьте её в VPN-клиент по URL</Text>
           <Group>
+            <Button component="a" href={link} target="_blank" rel="noopener noreferrer" leftSection={<ExternalLink size={16} />}>
+              Открыть инструкцию
+            </Button>
             <Button variant="light" leftSection={<Copy size={16} />} onClick={() => void copy(link, 'Ссылка скопирована')}>Скопировать ссылку</Button>
           </Group>
         </Stack>
