@@ -5,9 +5,8 @@ import '@fontsource/lato/latin-400.css';
 import '@fontsource/lato/latin-700.css';
 import './styles.css';
 
-import {
-  Alert, Button, Loader, MantineProvider, Modal, SegmentedControl, createTheme,
-} from '@mantine/core';
+import { Alert, Button, Loader, MantineProvider } from '@mantine/core';
+import { theme } from './theme';
 import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { lazy, StrictMode, Suspense } from 'react';
@@ -18,35 +17,6 @@ import { AuthPage, ConfirmPage, MailPage, ResetPage } from './auth';
 import { DashboardPage, TelegramPage } from './dashboard';
 import { HistoryPage } from './history';
 import { Home, Layout } from './site';
-
-const theme = createTheme({
-  colors: {
-    sky: [
-      '#f2faff', '#e4f4fd', '#c4e8f8', '#9cd9f5', '#71c9ef',
-      '#47b4e7', '#249edc', '#1688c3', '#0b74aa', '#11567f',
-    ],
-  },
-  primaryColor: 'sky',
-  primaryShade: 8,
-  black: '#101314',
-  fontFamily: 'var(--crump-body)',
-  headings: { fontFamily: 'var(--crump-display)', fontWeight: '800' },
-  defaultRadius: 'md',
-  components: {
-    Button: Button.extend({
-      defaultProps: { radius: 'xl' },
-      classNames: { root: 'crump-button' },
-    }),
-    Modal: Modal.extend({
-      defaultProps: { radius: 'lg', padding: 'xl' },
-      classNames: { title: 'dialog-title' },
-    }),
-    SegmentedControl: SegmentedControl.extend({
-      defaultProps: { color: 'sky.8', radius: 'xl', withItemsBorders: false },
-      classNames: { root: 'subscription-tabs' },
-    }),
-  },
-});
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 15_000 } },

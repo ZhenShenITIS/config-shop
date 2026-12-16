@@ -35,6 +35,7 @@ jobs:
           DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
           DEPLOY_SUDO_PASSWORD: ${{ secrets.DEPLOY_SUDO_PASSWORD || secrets.DEPLOY_PASSWORD }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          SUBPAGE_DIR: ${{ vars.SUBPAGE_DIR }}
           DEPLOY_COMPONENT: ${{ inputs.component }}
         run: |
           set -euo pipefail
@@ -51,7 +52,7 @@ jobs:
           trap 'rm -f "$ssh_dir/known_hosts"' EXIT
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" | tr -d '\r' > "$ssh_dir/known_hosts"
 
-          deploy_command="$(python3 - "$DEPLOY_PATH" "$GITHUB_SHA" "$GITHUB_REF_NAME" "$DEPLOY_COMPONENT" <<'PY'
+          deploy_command="$(python3 - "$DEPLOY_PATH" "$GITHUB_SHA" "$GITHUB_REF_NAME" "$DEPLOY_COMPONENT" "$SUBPAGE_DIR" <<'PY'
           import shlex
           import sys
           from pathlib import Path

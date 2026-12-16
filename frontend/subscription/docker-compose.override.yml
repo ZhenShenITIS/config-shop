@@ -1,0 +1,4 @@
+services:
+  remnawave-subscription-page:
+    image: crump-subpage:local
+    pull_policy: never

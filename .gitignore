@@ -47,4 +47,5 @@ CLAUDE.md
 
 /frontend/node_modules/
 /frontend/dist/
+/frontend/subscription/dist/
 /frontend/src/api/generated/

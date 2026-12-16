@@ -20,6 +20,7 @@ jobs:
     outputs:
       app: ${{ steps.scope.outputs.app }}
       web: ${{ steps.scope.outputs.web }}
+      subscription: ${{ steps.scope.outputs.subscription }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -53,9 +54,9 @@ jobs:
         run: ./mvnw --batch-mode --no-transfer-progress verify
 
   test-web:
-    name: Build web
+    name: Build frontends
     needs: changes
-    if: needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.subscription == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -69,7 +70,11 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: frontend
-      - run: npm run build
+      - if: needs.changes.outputs.web == 'true'
+        run: npm run build
+        working-directory: frontend
+      - if: needs.changes.outputs.subscription == 'true'
+        run: npm run build:subscription && npm run test:subscription
         working-directory: frontend
 
   deploy-app:
@@ -92,4 +97,16 @@ jobs:
     uses: ./.github/workflows/deploy-component.yml
     with:
       component: web
+    secrets: inherit
+
+  deploy-subscription:
+    needs: [changes, test-web, deploy-app, deploy-web]
+    if: >-
+      !cancelled() && github.event_name == 'push' && vars.SUBPAGE_DIR != '' &&
+      needs.changes.outputs.subscription == 'true' && needs.test-web.result == 'success' &&
+      (needs.changes.outputs.app != 'true' || needs.deploy-app.result == 'success') &&
+      (needs.changes.outputs.web != 'true' || needs.deploy-web.result == 'success')
+    uses: ./.github/workflows/deploy-component.yml
+    with:
+      component: subscription
     secrets: inherit

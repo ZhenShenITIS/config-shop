@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Menu } from '@mantine/core';
 import {
-  AppWindow, ArrowDown, ArrowRight, ArrowUpRight, Gift, Laptop, Menu as MenuIcon, MessageCirclePlus,
-  Monitor, MonitorSmartphone, Signal, Smartphone, UsersRound,
+  AppWindow, ArrowDown, ArrowRight, ArrowUpRight, Gift, Menu as MenuIcon, MessageCirclePlus,
+  MonitorSmartphone, Signal, UsersRound,
 } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
@@ -9,7 +9,7 @@ import { saveDraft } from './referral-storage';
 import { useGetMe } from './api/generated/configShop';
 import { restoreSession, useSession } from './api/http';
 import logoUrl from './assets/logo-snowflake.svg?no-inline';
-import paperUrl from './assets/crump-paper.svg';
+import { DeviceIllustration } from './device-illustration';
 
 const sections = [
   { hash: '#features', label: 'Преимущества' },
@@ -122,16 +122,6 @@ export function Layout() {
       </div>
     </footer>
   </>;
-}
-
-function DeviceIllustration() {
-  return <div className="hero-visual" aria-hidden="true">
-    <div className="device-orbit" />
-    <img className="hero-paper" src={paperUrl} alt="" width={544} height={544} />
-    <span className="device device-laptop"><Laptop /></span>
-    <span className="device device-phone"><Smartphone /></span>
-    <span className="device device-monitor"><Monitor /></span>
-  </div>;
 }
 
 export function Home() {
