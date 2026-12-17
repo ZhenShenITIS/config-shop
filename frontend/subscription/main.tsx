@@ -17,6 +17,7 @@ import { createRoot } from 'react-dom/client';
 import logoUrl from '../src/assets/logo-snowflake.svg?no-inline';
 import { DeviceIllustration } from '../src/device-illustration';
 import { theme } from '../src/theme';
+import { TrafficNote } from '../src/traffic-note';
 import { detectDevice, devices, downloads, importLink, type Device } from './clients';
 import { formatTraffic, readSubscription, type Subscription } from './panel';
 
@@ -60,7 +61,8 @@ function SubscriptionBanner({ subscription }: { subscription: Subscription }) {
         <h1>Настройка <span>VPN</span></h1>
         <div className="guide-summary">
           <span className={active ? 'is-active' : 'is-inactive'}>{label}</span>
-          <span>Трафик {formatTraffic(used)} из {limit ? formatTraffic(limit) : '∞'}</span>
+          <span>Платный трафик* {formatTraffic(used)} из {limit ? formatTraffic(limit) : '∞'}</span>
+          <TrafficNote />
         </div>
         {active ? <div className="guide-actions">
           <Button onClick={() => clipboard.copy(url)} leftSection={clipboard.copied ? <Check /> : <Copy />}>

@@ -32,7 +32,7 @@ git diff --name-only --no-renames -z "$base" "$head" -- | {
       frontend/subscription/*|scripts/deploy-subscription.py|scripts/subscription-node.sh)
         subscription=true
         ;;
-      frontend/package*.json|frontend/tsconfig.json|frontend/vite.config.ts|frontend/src/assets/*|frontend/src/theme.ts|frontend/src/device-illustration.tsx|frontend/src/styles.css|frontend/src/vite-env.d.ts)
+      frontend/package*.json|frontend/tsconfig.json|frontend/vite.config.ts|frontend/src/assets/*|frontend/src/theme.ts|frontend/src/device-illustration.tsx|frontend/src/traffic-note.tsx|frontend/src/styles.css|frontend/src/vite-env.d.ts)
         web=true
         subscription=true
         ;;

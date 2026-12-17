@@ -16,6 +16,7 @@ import { PromoCodeAction } from './promo-code';
 import { InstructionButton, useSubscriptionConnection } from './subscription-instructions';
 import { TopUpAction } from './top-up';
 import { TrafficPurchaseAction } from './traffic-purchase';
+import { TrafficNote } from './traffic-note';
 
 const rubles = new Intl.NumberFormat('ru-RU', {
   style: 'currency', currency: 'RUB', maximumFractionDigits: 0,
@@ -248,13 +249,14 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew, merging }
             </>}
       </div>
       <div>
-        <Text size="sm" c="dimmed">Трафик</Text>
+        <Text size="sm" c="dimmed">Платный трафик*</Text>
         <Text fw={600}>{traffic.format(usedTrafficGb)} ГБ {trafficLimitGb > 0
           ? 'из ' + traffic.format(trafficLimitGb) + ' ГБ' : '· безлимит'}</Text>
         {trafficLimitGb > 0 && <Progress mt="sm" value={Math.min(100, 100 * usedTrafficGb / trafficLimitGb)}
           aria-label="Использовано трафика" />}
       </div>
     </div>
+    <TrafficNote />
     {!merging && <Group>{renewButton}<TrafficPurchaseAction id={id} accountId={accountId} balance={balance} /></Group>}
     {!awaitingFirstActivation && (link ? (
       <div className="connection-panel">

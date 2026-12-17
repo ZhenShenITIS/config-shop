@@ -8,6 +8,7 @@ import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import tg.configshop.constants.CallbackName;
+import tg.configshop.constants.MessageText;
 import tg.configshop.external_api.remnawave.RemnawaveClient;
 import tg.configshop.external_api.remnawave.dto.user.RemnawaveUserResponse;
 import tg.configshop.external_api.remnawave.dto.user.UserTraffic;
@@ -27,6 +28,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class SubscriptionCallbackTest {
+    @Test
+    void explainsMonthlyTrafficAllowanceInSubscriptionAndPurchaseMenus() throws Exception {
+        for (String text : new String[]{subscriptionMessage(null).getText(),
+                MessageText.BUY_SUBSCRIPTION_MENU_PERIOD.getMessageText(), MessageText.BUY_TRAFFIC_MENU.getMessageText()}) {
+            assertTrue(text.contains("* На базовых серверах бесплатно доступен 1 ТБ трафика в месяц."));
+            assertTrue(text.contains("Всё сверх 1 ТБ учитывается как платный трафик."));
+        }
+    }
+
     @Test
     void connectionOpensInstructionsFromAQuoteAndCopiesTheRawUrl() throws Exception {
         String rawUrl = "https://example.com/subscription-id?x=1&y=2";

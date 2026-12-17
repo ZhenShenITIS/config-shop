@@ -9,6 +9,7 @@ import {
 } from './api/generated/configShop';
 import { ApiError } from './api/http';
 import { ErrorAlert } from './auth';
+import { TrafficNote } from './traffic-note';
 
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 });
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeStyle: 'short' });
@@ -186,7 +187,7 @@ function RenewalForm({ options, days, balance, onDays, confirm, topUp }: {
 
   const shortfall = selected.price - balance;
   return <Stack>
-    <Radio.Group label="Период" value={String(selected.days)} onChange={value => {
+    <Radio.Group label="Срок доступа к VPN*" value={String(selected.days)} onChange={value => {
       const option = options.options.find(item => String(item.days) === value);
       if (option) onDays(option.days);
     }}>
@@ -194,6 +195,7 @@ function RenewalForm({ options, days, balance, onDays, confirm, topUp }: {
         {options.options.map(option => <Radio key={option.days} value={String(option.days)} label={option.days + ' дней'} />)}
       </Group>
     </Radio.Group>
+    <TrafficNote />
     <Stack gap="xs">
       <Text size="sm">{options.estimated ? 'Примерный срок до' : 'Новый срок до'} {date.format(new Date(selected.expiresAt))}</Text>
       <Text size="sm">Баланс — {money.format(balance)}</Text>

@@ -7,6 +7,7 @@
 !src/assets/
 !src/assets/**
 !src/device-illustration.tsx
+!src/traffic-note.tsx
 !src/theme.ts
 !src/styles.css
 !src/vite-env.d.ts

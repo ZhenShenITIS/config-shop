@@ -8,6 +8,7 @@ import {
 } from './api/generated/configShop';
 import { ApiError } from './api/http';
 import { ErrorAlert } from './auth';
+import { TrafficNote } from './traffic-note';
 
 const money = new Intl.NumberFormat('ru-RU', {
   style: 'currency', currency: 'RUB', maximumFractionDigits: 0,
@@ -128,12 +129,13 @@ export function TrafficPurchaseAction({ accountId, id, balance, canStart = true 
             }
           }}>
             <Stack>
-              <Radio.Group label="Пакет трафика" value={selectedSize} onChange={setSelectedSize}>
+              <Radio.Group label="Пакет платного трафика*" value={selectedSize} onChange={setSelectedSize}>
                 <Stack mt="xs" gap="sm">
                   {packages.data.map(pack => <Radio key={pack.trafficGb} value={String(pack.trafficGb)}
                     label={pack.trafficGb + ' ГБ · ' + money.format(pack.price)} />)}
                 </Stack>
               </Radio.Group>
+              <TrafficNote />
               <Group justify="space-between">
                 <Text size="sm" c="dimmed">Баланс</Text>
                 <Text fw={600}>{money.format(balance)}</Text>
