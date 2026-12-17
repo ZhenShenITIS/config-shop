@@ -297,7 +297,30 @@ h1, h2, h3, .wordmark, .nav-link {
   overflow-wrap: anywhere;
 }
 
-.auth-card code { overflow-wrap: anywhere; }
+.auth-card-centered { text-align: center; }
+.auth-card-centered .auth-icon {
+  width: fit-content;
+  margin-inline: auto;
+  padding: 14px;
+  border-radius: 50%;
+  background: var(--mantine-color-sky-1);
+}
+.auth-card-centered h1 {
+  font-size: clamp(1.375rem, 7vw, 2rem);
+  font-weight: 800;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.auth-card-centered p { text-wrap: balance; }
+.auth-card-centered .crump-button {
+  min-height: 44px;
+  padding-inline: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.auth-email, .auth-card code { overflow-wrap: anywhere; }
 .auth-links { display: grid; gap: 9px; font-size: 0.92rem; }
 .auth-card .mantine-Input-input {
   min-height: 43px;

@@ -1,7 +1,7 @@
 import { Alert, Button, Paper, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Mail, UserRound, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Check, KeyRound, Mail, MailOpen, UserRound, type LucideIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -16,22 +16,39 @@ const validateEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value
 const validatePassword = (value: string) => value.length < 12 || new TextEncoder().encode(value).length > 72
   ? 'Введите пароль от 12 символов, до 72 байт.' : null;
 
-export function AuthCard({ title, icon: Icon = UserRound, children }: {
+export function AuthCard({ title, icon: Icon = UserRound, centered, children }: {
   title: string;
   icon?: LucideIcon;
+  centered?: boolean;
   children: ReactNode;
 }) {
   return <div className="auth-section">
-    <Paper className="auth-card" radius="lg" component="section">
+    <Paper className={centered ? 'auth-card auth-card-centered' : 'auth-card'} radius="lg" component="section">
       <Stack gap="lg">
         <div className="auth-heading">
-          <Icon className="tile-icon" size={24} strokeWidth={1.75} aria-hidden="true" />
+          <div className="auth-icon">
+            <Icon className="tile-icon" size={centered ? 30 : 24} strokeWidth={1.75} aria-hidden="true" />
+          </div>
           <Title order={1}>{title}</Title>
         </div>
         {children}
       </Stack>
     </Paper>
   </div>;
+}
+
+function CheckMailCard({ email, children }: { email: string; children: ReactNode }) {
+  return <AuthCard centered title="Проверьте почту" icon={MailOpen}>
+    <Stack gap="sm" role="status">
+      <Text fw={700} c="dark" className="auth-email">{email}</Text>
+      <Text>Перейдите по ссылке в письме «Подтверждение почты».</Text>
+      <Text size="sm">Нет письма? Проверьте папку «Спам».</Text>
+    </Stack>
+    <Stack gap="xs">
+      <Button component={Link} to="/login" state={{ email }} variant="outline">Войти после подтверждения</Button>
+      {children}
+    </Stack>
+  </AuthCard>;
 }
 
 export function ErrorAlert({ error }: { error: unknown }) {
@@ -66,6 +83,7 @@ function SendMailButton({ retryAt, loading, onClick }: {
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [search] = useSearchParams();
+  const { state } = useLocation();
   const isRegister = mode === 'register';
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -78,7 +96,11 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const register = useRegister();
   const resend = useResendConfirmation();
   const form = useForm({
-    initialValues: { email: '', password: '', referralCode: isRegister ? search.get('ref')?.slice(0, 255) ?? readDraft() : '' },
+    initialValues: {
+      email: !isRegister && typeof state?.email === 'string' ? state.email : '',
+      password: '',
+      referralCode: isRegister ? search.get('ref')?.slice(0, 255) ?? readDraft() : '',
+    },
     validate: {
       email: validateEmail,
       password: isRegister ? validatePassword : (value) => value ? null : 'Введите пароль.',
@@ -87,14 +109,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const mutation = isRegister ? register : login;
   const submitted = register.variables?.data;
   const resendState = { email: submitted?.email ?? form.values.email.trim(), referralCode: submitted?.referralCode };
-  const success = resend.data ?? register.data;
-
-  if (success) {
-    return <AuthCard title="Проверьте почту" icon={Mail}>
-      <Alert icon={<Mail size={18} />} color="teal">{success.message}</Alert>
-      <Link to="/resend-confirmation" state={resendState}>Отправить письмо повторно</Link>
-      <Link to="/login">Перейти ко входу</Link>
-    </AuthCard>;
+  if (resend.data || register.data) {
+    return <CheckMailCard email={resendState.email}>
+      <Button component={Link} to="/resend-confirmation" state={resendState} variant="subtle">
+        Запросить новое письмо
+      </Button>
+    </CheckMailCard>;
   }
 
   const failure = register.error instanceof ApiError ? register.error : null;
@@ -178,8 +198,14 @@ export function MailPage({ mode }: { mode: 'confirm' | 'password' }) {
   const form = useForm({ initialValues: { email: typeof state?.email === 'string' ? state.email : '' },
     validate: { email: validateEmail } });
 
-  return <AuthCard title={mode === 'confirm' ? 'Письмо подтверждения' : 'Восстановить пароль'} icon={Mail}>
-    {action.data ? <Alert icon={<Mail size={18} />} color="teal">{action.data.message}</Alert> : (
+  if (resend.data) {
+    return <CheckMailCard email={resend.variables.data.email}>
+      <Button variant="subtle" onClick={() => resend.reset()}>Запросить новое письмо</Button>
+    </CheckMailCard>;
+  }
+
+  return <AuthCard title={mode === 'confirm' ? 'Запросить новое письмо' : 'Восстановить пароль'} icon={Mail}>
+    {forgot.data ? <Alert icon={<Mail size={18} />} color="teal">{forgot.data.message}</Alert> : (
       <form onSubmit={form.onSubmit(({ email }) => {
         if (mode === 'confirm') {
           const code = email.trim() === state?.email && typeof state?.referralCode === 'string'
@@ -197,7 +223,8 @@ export function MailPage({ mode }: { mode: 'confirm' | 'password' }) {
         </Stack>
       </form>
     )}
-    <Link to="/login">Вернуться ко входу</Link>
+    {mode === 'confirm' ? <Button component={Link} to="/login" variant="outline">Вернуться ко входу</Button>
+      : <Link to="/login">Вернуться ко входу</Link>}
   </AuthCard>;
 }
 
@@ -210,28 +237,43 @@ function clearEmailToken() {
 }
 
 export function ConfirmPage() {
-  const token = useEmailToken();
-  const [referralCode] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('ref') || undefined);
+  const { hash } = useLocation();
+  const params = new URLSearchParams(hash.slice(1));
+  return <EmailConfirmation key={hash} token={params.get('token')} referralCode={params.get('ref') || undefined} />;
+}
+
+function EmailConfirmation({ token, referralCode }: { token: string | null; referralCode?: string }) {
   const confirm = useConfirmEmail({ mutation: { onSuccess: () => {
     clearRegistration(referralCode);
     clearEmailToken();
   } } });
-  return <AuthCard title="Подтвердить почту" icon={Mail}>
-    {confirm.data ? (
-      <>
-        <Alert color={confirm.data.trialCreated ? 'teal' : 'yellow'}>{confirm.data.message}</Alert>
-        {confirm.data.promoMessage && <Alert>{confirm.data.promoMessage}</Alert>}
-        <Button component={Link} to="/login">Перейти ко входу</Button>
-      </>
-    ) : (
-      <>
-        <ErrorAlert error={confirm.error} />
-        {referralCode && <Text style={{ overflowWrap: 'anywhere' }}>Реферальный код — {referralCode}</Text>}
-        {token ? <Button onClick={() => confirm.mutate({ data: { token, referralCode } })} loading={confirm.isPending}>Подтвердить</Button>
-          : <Alert color="yellow">Откройте ссылку из письма или запросите новую.</Alert>}
-        <Link to="/resend-confirmation">Запросить новое письмо</Link>
-      </>
-    )}
+  if (confirm.data) {
+    const { trialCreated, promoMessage } = confirm.data;
+    return <AuthCard centered title="Почта подтверждена" icon={Check}>
+      <Stack gap="sm" role="status">
+        <Text>{trialCreated
+          ? 'Пробный доступ к VPN готов. Войдите в личный кабинет, чтобы подключиться.'
+          : 'Пробный доступ пока недоступен. Войдите в личный кабинет, чтобы купить подписку.'}</Text>
+        {promoMessage && <Text size="sm">{promoMessage}</Text>}
+      </Stack>
+      <Button component={Link} to="/login" rightSection={<ArrowRight size={18} />}>Продолжить</Button>
+    </AuthCard>;
+  }
+
+  if (!token || confirm.error?.code === 'invalid_confirmation_token') {
+    return <AuthCard centered title={token ? 'Ссылка недействительна' : 'Нужна ссылка из письма'} icon={Mail}>
+      <Text>Откройте ссылку из последнего письма «Подтверждение почты» или запросите новое письмо.</Text>
+      <Button component={Link} to="/resend-confirmation">Запросить новое письмо</Button>
+    </AuthCard>;
+  }
+
+  return <AuthCard centered title="Остался один шаг" icon={Mail}>
+    <Text>Подтвердите почту, чтобы завершить регистрацию в Crump.</Text>
+    {referralCode && <Text style={{ overflowWrap: 'anywhere' }}>Реферальный код — {referralCode}</Text>}
+    <ErrorAlert error={confirm.error} />
+    <Button onClick={() => confirm.mutate({ data: { token, referralCode } })} loading={confirm.isPending}>
+      Подтвердить почту
+    </Button>
   </AuthCard>;
 }
 
