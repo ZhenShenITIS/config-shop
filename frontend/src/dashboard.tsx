@@ -1,11 +1,11 @@
 import { Alert, Badge, Button, Group, Loader, Paper, Progress, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Check, Copy, ExternalLink, History, LogOut, Send, Ticket, Wallet } from 'lucide-react';
+import { CalendarClock, Check, Copy, History, LogOut, Send, Ticket, Wallet } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
-  getGetRenewalOptionsQueryKey, logout, useGetDashboard, useGetSubscription, useIssueTelegramCode,
+  getGetRenewalOptionsQueryKey, logout, useGetDashboard, useIssueTelegramCode,
   type Dashboard, type RenewalRequest,
 } from './api/generated/configShop';
 import { ApiError, setSession, withSessionLock } from './api/http';
@@ -13,6 +13,7 @@ import { AuthCard, ErrorAlert } from './auth';
 import { initialAccessId, loadRenewalDrafts, RenewalDialog, storeRenewalDrafts, type RenewalDraft } from './renewal';
 import { Referrals } from './referrals';
 import { PromoCodeAction } from './promo-code';
+import { InstructionButton, useSubscriptionConnection } from './subscription-instructions';
 import { TopUpAction } from './top-up';
 import { TrafficPurchaseAction } from './traffic-purchase';
 
@@ -218,8 +219,7 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew, merging }
   hasRenewal: boolean;
   renew: () => void;
 }) {
-  const subscription = useGetSubscription(id, { query: { refetchOnMount: 'always' } });
-  const awaitingFirstActivation = subscription.data && Date.parse(subscription.data.expiresAt) === 0;
+  const { subscription, awaitingFirstActivation } = useSubscriptionConnection(id);
   const renewButton = <Button variant="light" onClick={renew}>
     {hasRenewal ? 'Проверить продление' : awaitingFirstActivation ? 'Купить доступ' : 'Продлить'}
   </Button>;
@@ -262,9 +262,7 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew, merging }
           <Title order={3} size="h4">Подключение</Title>
           <Text size="sm" c="dimmed">Откройте страницу подписки с инструкцией или скопируйте ссылку и добавьте её в VPN-клиент по URL</Text>
           <Group>
-            <Button component="a" href={link} target="_blank" rel="noopener noreferrer" leftSection={<ExternalLink size={16} />}>
-              Открыть инструкцию
-            </Button>
+            <InstructionButton url={link}>Открыть инструкцию</InstructionButton>
             <Button variant="light" leftSection={<Copy size={16} />} onClick={() => void copy(link, 'Ссылка скопирована')}>Скопировать ссылку</Button>
           </Group>
         </Stack>

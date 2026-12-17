@@ -40,11 +40,15 @@ class SubscriptionCallbackTest {
         assertEquals("42", result.getChatId());
         assertEquals(10, result.getMessageId());
         var rows = result.getReplyMarkup().getKeyboard();
-        assertEquals(3, rows.size());
+        assertEquals(4, rows.size());
         var copy = rows.getFirst().getFirst();
         assertEquals("Скопировать ссылку", copy.getText());
         assertEquals(rawUrl, copy.getCopyText().getText());
-        assertEquals(CallbackName.BUY_MENU.getCallbackName(), rows.get(1).getFirst().getCallbackData());
+        var instructions = rows.get(1).getFirst();
+        assertEquals("Инструкция", instructions.getText());
+        assertEquals(rawUrl, instructions.getUrl());
+        assertEquals(CallbackName.BUY_MENU.getCallbackName(), rows.get(2).getFirst().getCallbackData());
+        assertEquals(CallbackName.BACK_TO_MENU.getCallbackName(), rows.getLast().getFirst().getCallbackData());
     }
 
     @Test
@@ -55,7 +59,9 @@ class SubscriptionCallbackTest {
                 .getFirst().getFirst().getCopyText().getText());
         var longer = subscriptionMessage(limit + "b");
         assertTrue(longer.getText().contains(limit + "b</a></blockquote>"));
-        assertEquals(2, longer.getReplyMarkup().getKeyboard().size());
+        var rows = longer.getReplyMarkup().getKeyboard();
+        assertEquals(3, rows.size());
+        assertEquals(limit + "b", rows.getFirst().getFirst().getUrl());
         var missing = subscriptionMessage(null);
         assertTrue(missing.getText().contains("Ссылка для подключения пока недоступна"));
         assertEquals(2, missing.getReplyMarkup().getKeyboard().size());

@@ -41,6 +41,7 @@ public class SubscriptionCallback implements Callback {
         String statusEmoji = remoteUser.isActive() ? "🟢" : "🔴";
         String dateEnd = tg.configshop.util.DateUtil.getDateEndSubscription(remoteUser.expireAt());
         long daysLeft = remoteUser.daysLeft();
+        String url = remoteUser.subscriptionUrl();
         String temp = MessageText.SUBSCRIPTION.getMessageText();
         String text = temp.formatted(
                 callbackQuery.getFrom().getFirstName(),
@@ -48,12 +49,16 @@ public class SubscriptionCallback implements Callback {
                 userService.getBalance(userId),
                 statusEmoji, dateEnd, daysLeft,
                 usedTrafficGb, limitTrafficGb,
-                connectionInstructions(remoteUser.subscriptionUrl())
+                connectionInstructions(url)
         ).replace("/ 0.00", "/ ∞").replace("/ 0,00", "/ ∞");
 
         var keyboard = InlineKeyboardMarkup.builder();
-        TelegramLinks.copyButton("Скопировать ссылку", remoteUser.subscriptionUrl())
-                .map(InlineKeyboardRow::new).ifPresent(keyboard::keyboardRow);
+        if (url != null) {
+            TelegramLinks.copyButton("Скопировать ссылку", url)
+                    .map(InlineKeyboardRow::new).ifPresent(keyboard::keyboardRow);
+            keyboard.keyboardRow(new InlineKeyboardRow(
+                    InlineKeyboardButton.builder().text("Инструкция").url(url).build()));
+        }
         InlineKeyboardMarkup markup = keyboard
                 .keyboardRow(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()

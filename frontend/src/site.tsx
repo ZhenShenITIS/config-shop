@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Menu } from '@mantine/core';
+import { ActionIcon, Button, Group, Menu } from '@mantine/core';
 import {
   AppWindow, ArrowDown, ArrowRight, ArrowUpRight, Gift, Menu as MenuIcon, MessageCirclePlus,
   MonitorSmartphone, Signal, UsersRound,
@@ -6,10 +6,11 @@ import {
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { saveDraft } from './referral-storage';
-import { useGetMe } from './api/generated/configShop';
+import { useGetDashboard, useGetMe } from './api/generated/configShop';
 import { restoreSession, useSession } from './api/http';
 import logoUrl from './assets/logo-snowflake.svg?no-inline';
 import { DeviceIllustration } from './device-illustration';
+import { InstructionButton, useSubscriptionConnection } from './subscription-instructions';
 
 const sections = [
   { hash: '#features', label: 'Преимущества' },
@@ -124,6 +125,17 @@ export function Layout() {
   </>;
 }
 
+function SubscriptionInstructions() {
+  const dashboard = useGetDashboard();
+  const { subscription, awaitingFirstActivation } = useSubscriptionConnection(dashboard.data?.subscriptions[0]?.id);
+  const url = subscription.data?.connectionUrl;
+  if (!url || awaitingFirstActivation || dashboard.isError || subscription.isError) return null;
+
+  return <Group mt="md">
+    <InstructionButton url={url}>Инструкция</InstructionButton>
+  </Group>;
+}
+
 export function Home() {
   const signedIn = useSession() === 'authenticated';
   const destination = signedIn ? '/dashboard' : '/register';
@@ -188,7 +200,11 @@ export function Home() {
         <h2 className="section-title" id="start-heading">Как подключить <span>Crump VPN</span></h2>
         <ol className="start-steps">
           <li><h3>Создайте аккаунт</h3>Подтвердите почту, чтобы получить 5 пробных дней. С реферальным кодом — 20 дней</li>
-          <li><h3>Добавьте подписку</h3>Скопируйте ссылку из кабинета и добавьте её в VPN-приложение на каждом устройстве</li>
+          <li>
+            <h3>Добавьте подписку</h3>
+            Скопируйте ссылку из кабинета и добавьте её в VPN-приложение на каждом устройстве
+            {signedIn && <SubscriptionInstructions />}
+          </li>
           <li><h3>Включите VPN</h3>Выберите сервер и подключитесь. Чтобы продлить доступ, выберите срок и оплатите подписку в кабинете</li>
         </ol>
         <Button component={Link} to={destination} rightSection={<ArrowRight size={19} />}>
