@@ -52,7 +52,8 @@ function Wordmark() {
 
 export function Layout() {
   const signedIn = useSession() === 'authenticated';
-  const { pathname, hash, search } = useLocation();
+  const { pathname, hash, search, key } = useLocation();
+  const anchorNavigationKey = hash ? key : null;
   const profile = useGetMe({ query: { enabled: signedIn } });
   const admin = signedIn && profile.isSuccess && profile.data.admin;
   const view = pathname === '/dashboard' ? new URLSearchParams(search).get('view') : null;
@@ -67,7 +68,7 @@ export function Layout() {
     const target = hash && document.getElementById(hash.slice(1));
     if (target) target.scrollIntoView();
     else window.scrollTo(0, 0);
-  }, [pathname, hash]);
+  }, [pathname, hash, anchorNavigationKey]);
 
   return <>
     <header className="site-header">
