@@ -1,7 +1,7 @@
-import { Alert, Badge, Button, Group, Loader, Paper, Progress, Stack, Text, Title } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, Group, Loader, Paper, Progress, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Check, Copy, History, LogOut, Send, Ticket, Wallet } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, Check, Copy, History, LogOut, RefreshCw, Send, Ticket, Wallet } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -165,7 +165,10 @@ function DashboardView({ account }: { account: Dashboard }) {
         <Send className="tile-icon" size={24} strokeWidth={1.75} aria-hidden="true" />
         <Title order={2} size="h4" mt="md">Telegram</Title>
         {account.telegramLinked
-          ? <ActiveStatus>Подключён</ActiveStatus>
+          ? <Stack gap="sm" align="flex-start">
+              <ActiveStatus>Подключён</ActiveStatus>
+              {account.telegramBotUrl && <TelegramBotButton url={account.telegramBotUrl} variant="outline" />}
+            </Stack>
           : <Button component={Link} to="/link-telegram.html" variant="outline" mt="sm">Привязать Telegram</Button>}
       </Paper>
     </div>
@@ -273,16 +276,49 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew, merging }
   </Stack>;
 }
 
+function TelegramBotButton({ url, variant }: { url: string; variant?: 'outline' | 'filled' }) {
+  return <Button component="a" href={url} target="_blank" rel="noopener noreferrer" variant={variant}
+    rightSection={<ArrowUpRight size={18} aria-hidden="true" />}>
+    Открыть бота
+  </Button>;
+}
+
+function TelegramLinkSteps({ botUrl }: { botUrl?: string | null }) {
+  return <ol className="telegram-steps">
+    <li>
+      <strong>Откройте бота Crump</strong>
+      <Text size="sm">Нажмите «Запустить» или отправьте /start. При первом входе примите условия.</Text>
+      {botUrl && <TelegramBotButton url={botUrl} />}
+    </li>
+    <li>
+      <strong>Получите код на сайте</strong>
+      <Text size="sm">В меню бота нажмите «Подключить сайт». Затем вернитесь сюда за кодом.</Text>
+    </li>
+  </ol>;
+}
+
+function TelegramMergeDetails() {
+  return <details className="telegram-merge">
+    <summary>Какая ссылка на VPN останется?</summary>
+    <Text size="sm">Если вы пополняли только один аккаунт, сохранится его ссылка. В остальных случаях
+      останется ссылка аккаунта, который вы создали раньше.</Text>
+    <Text size="sm">Срок подписки и трафик сложатся, только если вы пополняли оба аккаунта.</Text>
+    <Text size="sm">На устройствах со второй ссылкой замените её на ссылку из личного кабинета.</Text>
+  </details>;
+}
+
 export function TelegramPage() {
-  const dashboard = useGetDashboard();
-  const issue = useIssueTelegramCode();
+  const dashboard = useGetDashboard({ query: { staleTime: 0 } });
+  const issue = useIssueTelegramCode({
+    mutation: { onError: error => {
+      if (error.code === 'telegram_already_linked') void dashboard.refetch();
+    } },
+  });
   const expiresAt = issue.data?.expiresAt;
   const [expiredCode, setExpiredCode] = useState<string>();
-  const [checking, setChecking] = useState(false);
-  const navigate = useNavigate();
   const code = expiresAt && expiresAt !== expiredCode ? issue.data?.code : undefined;
-  const linked = dashboard.data?.telegramLinked ||
-    (issue.error instanceof ApiError && issue.error.code === 'telegram_already_linked');
+  const linked = dashboard.data?.telegramLinked || issue.error?.code === 'telegram_already_linked';
+  const botUrl = dashboard.data?.telegramBotUrl;
 
   useEffect(() => {
     if (!expiresAt) return;
@@ -291,38 +327,57 @@ export function TelegramPage() {
   }, [expiresAt]);
 
   async function checkLink() {
-    setChecking(true);
-    try {
-      const result = await dashboard.refetch();
-      if (result.data?.telegramLinked) {
-        navigate('/dashboard', { replace: true });
-      } else if (!result.error) {
-        notifications.show({ message: 'Привязка ещё не завершена. Проверьте код в боте.', color: 'yellow' });
-      }
-    } finally {
-      setChecking(false);
+    const result = await dashboard.refetch();
+    if (!result.error && !result.data?.telegramLinked) {
+      notifications.show({ message: 'Telegram ещё не подключён. Отправьте код боту и проверьте снова.', color: 'yellow' });
     }
   }
 
-  return <AuthCard title="Привязать Telegram" icon={Send}>
-    {linked ? <Alert color="teal">Telegram уже подключён к этому аккаунту.</Alert> : (
-      <>
-        <Alert color="yellow">
-          После привязки останется ссылка аккаунта с пополнениями. Если пополняли оба аккаунта или ни одного,
-          останется ссылка старшего аккаунта. Срок и трафик сложатся только при пополнениях на обоих.
-          Вторую ссылку нужно будет заменить на устройствах.
-        </Alert>
-        <Text>В личном чате с ботом выберите «Подключить сайт» и введите код. Код действует 5 минут</Text>
-        <ErrorAlert error={issue.error ?? dashboard.error} />
-        {code && <div className="link-code">
-          <output aria-label="Код привязки" aria-live="polite">{code}</output>
-          <Button variant="subtle" leftSection={<Copy size={16} />} onClick={() => void copy(code, 'Код скопирован')}>Скопировать</Button>
-        </div>}
-        {expiresAt === expiredCode && expiresAt && <Alert color="yellow">Срок кода истёк. Получите новый.</Alert>}
-        <Button onClick={() => issue.mutate()} loading={issue.isPending}>{code ? 'Получить новый код' : 'Получить код'}</Button>
-        <Button variant="light" onClick={() => void checkLink()} loading={checking}>Я ввёл код</Button>
-      </>
-    )}
-    <Link to="/dashboard">Вернуться в кабинет</Link>
+  if (linked) {
+    return <AuthCard centered title="Telegram подключён" icon={Check}>
+      <Text role="status">Теперь вы можете управлять подпиской и на сайте, и в боте.</Text>
+      <Stack gap="xs">
+        <Button component={Link} to="/dashboard">Вернуться в кабинет</Button>
+        {botUrl && <TelegramBotButton url={botUrl} variant="outline" />}
+      </Stack>
+    </AuthCard>;
+  }
+
+  if (!dashboard.data) {
+    return <AuthCard centered title="Привязать Telegram" icon={Send}>
+      {dashboard.isPending ? <Loader mx="auto" aria-label="Проверяем привязку" /> : <>
+        <ErrorAlert error={dashboard.error} />
+        <Button onClick={() => void dashboard.refetch()} loading={dashboard.isFetching}>Повторить</Button>
+      </>}
+      <Button component={Link} to="/dashboard" variant="outline">Вернуться в кабинет</Button>
+    </AuthCard>;
+  }
+
+  return <AuthCard centered title={code ? 'Отправьте код боту' : 'Привязать Telegram'} icon={Send}>
+    {code ? <>
+      <Text>В меню бота выберите «Подключить сайт» и отправьте код в личный чат с ботом.</Text>
+      <div className="link-code">
+        <output aria-label="Код привязки" aria-live="polite">{code}</output>
+        <ActionIcon size={44} radius="xl" variant="light" aria-label="Скопировать код" title="Скопировать код"
+          onClick={() => void copy(code, 'Код скопирован')}><Copy size={20} /></ActionIcon>
+        <ActionIcon size={44} radius="xl" variant="subtle" aria-label="Получить новый код" title="Получить новый код"
+          onClick={() => issue.mutate()}><RefreshCw size={18} /></ActionIcon>
+      </div>
+      <Text size="sm">Код действует 5 минут. Никому его не пересылайте.</Text>
+    </> : expiresAt
+      ? <Text role="status">Срок действия кода истёк. Если вы ещё не отправили его боту, получите новый.</Text>
+      : <TelegramLinkSteps botUrl={botUrl} />}
+    <ErrorAlert error={issue.error ?? dashboard.error} />
+    <Stack gap="xs">
+      {code && botUrl && <TelegramBotButton url={botUrl} />}
+      {!code && <Button variant={expiresAt ? 'filled' : 'light'} onClick={() => issue.mutate()} loading={issue.isPending}>
+        {expiresAt ? 'Получить новый код' : 'Получить код'}
+      </Button>}
+      {expiresAt && <Button variant="light" onClick={() => void checkLink()} loading={dashboard.isFetching}>
+        Проверить привязку
+      </Button>}
+    </Stack>
+    <TelegramMergeDetails />
+    <Button component={Link} to="/dashboard" variant="outline">Вернуться в кабинет</Button>
   </AuthCard>;
 }

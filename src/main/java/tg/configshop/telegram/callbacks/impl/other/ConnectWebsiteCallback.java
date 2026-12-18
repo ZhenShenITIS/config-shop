@@ -48,10 +48,13 @@ public class ConnectWebsiteCallback implements Callback {
             if (error != null) return;
             states.put(telegramId, DialogStageName.WEBSITE_CODE);
             client.execute(SendMessage.builder().chatId(telegramId)
-                    .text("Введите шестизначный код со страницы «Привязать Telegram».\n\n"
-                            + "Останется ссылка аккаунта с пополнениями. Если пополняли оба аккаунта или ни одного, "
-                            + "останется ссылка старшего аккаунта. Срок и трафик сложатся только при пополнениях на обоих. "
-                            + "Вторую ссылку на устройствах понадобится заменить.")
+                    .text("""
+                            На сайте откройте «Привязать Telegram» в личном кабинете и нажмите «Получить код».
+                            Отправьте шестизначный код в этот чат в течение 5 минут.
+
+                            После привязки останется одна ссылка на VPN. Если вы пополняли только один аккаунт, сохранится его ссылка. В остальных случаях сохранится ссылка аккаунта, который вы создали раньше.
+
+                            Срок подписки и трафик сложатся, только если вы пополняли оба аккаунта. На устройствах со второй ссылкой замените её на ссылку из кабинета.""")
                     .replyMarkup(WebsiteCodeDialogStage.backButton()).build());
         } catch (TelegramApiException e) {
             throw new IllegalStateException("Cannot request website code", e);

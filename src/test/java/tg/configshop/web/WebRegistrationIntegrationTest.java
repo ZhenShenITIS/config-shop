@@ -722,6 +722,7 @@ class WebRegistrationIntegrationTest {
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error").value("subscription_unavailable"));
         mvc.perform(get("/api/me/dashboard").header(HttpHeaders.AUTHORIZATION, authorization))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.telegramLinked").value(false))
+                .andExpect(jsonPath("$.telegramBotUrl").value("https://t.me/test"))
                 .andExpect(jsonPath("$.subscriptions[0].id").value(owned.getId().toString()));
         mvc.perform(get(detailsPath).header(HttpHeaders.AUTHORIZATION, authorization))
                 .andExpect(status().isOk())

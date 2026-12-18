@@ -437,16 +437,48 @@ form .crump-button[type="submit"] { min-height: 44px; }
 .subscription-tabs .mantine-SegmentedControl-label { white-space: nowrap; }
 .subscription-stats > div { padding: 18px; border-radius: 8px; background: var(--crump-soft); }
 .connection-panel { padding-top: 20px; border-top: 1px solid var(--crump-rule); }
+.telegram-steps {
+  counter-reset: step;
+  display: grid;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.telegram-steps li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 6px 12px;
+  align-items: center;
+}
+.telegram-steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--mantine-color-sky-1);
+  color: var(--crump-deep);
+  font-weight: 700;
+}
+.telegram-steps strong { color: var(--crump-ink); line-height: 1.3; }
+.telegram-steps p { grid-column: 2; text-wrap: pretty; }
+.telegram-steps .crump-button { grid-column: 1 / -1; margin-top: 8px; }
+.telegram-merge { font-size: 0.875rem; }
+.telegram-merge summary { color: var(--crump-deep); cursor: pointer; font-weight: 700; }
+.telegram-merge p { margin-top: 10px; text-align: left; text-wrap: pretty; }
 .link-code {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 14px;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 6px;
   border-radius: 8px;
   background: var(--crump-soft);
 }
-.link-code output { color: var(--crump-deep); font: 700 1.85rem ui-monospace, monospace; letter-spacing: 0.13em; }
+.link-code output { color: var(--crump-deep); font: 700 clamp(1.6rem, 8vw, 1.85rem) ui-monospace, monospace; letter-spacing: 0.13em; }
 
 @media (max-width: 1220px) {
   .header-inner { gap: 18px; }

@@ -1,7 +1,7 @@
 package tg.configshop.web;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,10 +22,18 @@ import java.util.UUID;
 @Slf4j
 @RestController
 @RequestMapping("/api/me")
-@RequiredArgsConstructor
 public class WebDashboardController {
     private final AccountOverviewService accounts;
     private final ExternalSubscriptionService externalSubscriptions;
+    private final String telegramBotUrl;
+
+    public WebDashboardController(AccountOverviewService accounts, ExternalSubscriptionService externalSubscriptions,
+                                  @Value("${TELEGRAM_BOT_USERNAME}") String botUsername) {
+        this.accounts = accounts;
+        this.externalSubscriptions = externalSubscriptions;
+        String username = botUsername.strip().replaceFirst("^@", "");
+        this.telegramBotUrl = username.matches("[a-zA-Z0-9_]{1,32}") ? "https://t.me/" + username : null;
+    }
 
     @GetMapping("/dashboard")
     public DashboardResponse dashboard(@AuthenticationPrincipal WebPrincipal user) {
@@ -35,8 +43,8 @@ public class WebDashboardController {
                 .orElseThrow(() -> new WebAuthException(HttpStatus.UNAUTHORIZED, "unauthorized", "Обновите сеанс."));
         var summaries = snapshot.subscriptions().stream()
                 .map(subscription -> new SubscriptionItem(subscription.id())).toList();
-        return new DashboardResponse(accountId, user.email(), snapshot.balance(), snapshot.linkedProfiles(), summaries,
-                snapshot.mergeStatus());
+        return new DashboardResponse(accountId, user.email(), snapshot.balance(), snapshot.linkedProfiles(),
+                telegramBotUrl, summaries, snapshot.mergeStatus());
     }
 
     @GetMapping("/subscriptions/{id}")
@@ -56,7 +64,7 @@ public class WebDashboardController {
     }
 
     public record DashboardResponse(UUID accountId, String email, long balance, boolean telegramLinked,
-                                    List<SubscriptionItem> subscriptions, String mergeStatus) { }
+                                    String telegramBotUrl, List<SubscriptionItem> subscriptions, String mergeStatus) { }
 
     public record SubscriptionItem(UUID id) { }
 

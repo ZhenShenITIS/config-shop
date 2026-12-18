@@ -1057,6 +1057,7 @@ components:
         email: { type: string, format: email }
         balance: { type: integer, format: int64, description: Balance in rubles }
         telegramLinked: { type: boolean }
+        telegramBotUrl: { type: string, format: uri, nullable: true }
         mergeStatus: { type: string, enum: [NONE, PENDING, REVIEW] }
         subscriptions:
           type: array
