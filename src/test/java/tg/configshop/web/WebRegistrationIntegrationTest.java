@@ -58,6 +58,7 @@ import tg.configshop.services.AccountLinkService;
 import tg.configshop.exceptions.AccountLinkException;
 import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.constants.CallbackName;
+import tg.configshop.constants.PromoCodeType;
 import tg.configshop.telegram.handlers.CallbackQueryHandler;
 import tg.configshop.telegram.handlers.MessageHandler;
 import tg.configshop.telegram.message_body.StartCommandBody;
@@ -88,6 +89,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -202,6 +204,43 @@ class WebRegistrationIntegrationTest {
                 .findFirst().orElseThrow().activations());
         verify(remote, times(1)).createBasicUser("a_" + user.getAccountId().toString().replace("-", ""));
         verify(scheduler, times(1)).scheduleTrialTrafficChecks(eq(user.getAccountId()), any());
+    }
+
+    @Test
+    void adminTracksAdvertisingRegistrationWithoutCreatingAReferral() throws Exception {
+        when(clock.instant()).thenReturn(Instant.now());
+        var operator = verifiedWebUser(accounts.saveAndFlush(Account.builder().build()).getId(), "support-operator@example.com");
+        String admin = authorization(operator.getEmail());
+        String path = "/api/admin/advertising";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(postJson(path, Map.of("code", "a!")).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isBadRequest());
+        var created = mvc.perform(postJson(path, Map.of("code", "news", "description", "Channel"))
+                        .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.code").value("NEWS"))
+                .andExpect(jsonPath("$.activations").value(0)).andReturn().getResponse();
+        var id = new ObjectMapper().readTree(created.getContentAsString()).get("id").asText();
+        assertEquals(1, accounts.count());
+        mvc.perform(postJson(path, Map.of("code", "NEWS")).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isConflict());
+
+        register("user@example.com", PASSWORD, "news");
+        String token = lastToken();
+        mvc.perform(postJson("/api/auth/confirm-email", Map.of("token", token, "referralCode", "news")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.promoMessage").value(containsString("15")));
+        confirm(token).andExpect(status().isOk());
+        assertEquals(0, referralRepository.count());
+        assertEquals(15, jdbc.queryForObject("SELECT days FROM subscription_changes", Integer.class));
+        String customer = authorization("user@example.com");
+        mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, customer)).andExpect(status().isForbidden());
+        mvc.perform(postJson(path, Map.of("code", "OTHER")).header(HttpHeaders.AUTHORIZATION, customer))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch(path + "/" + id).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":false}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].description").value("Channel"))
+                .andExpect(jsonPath("$.items[0].enabled").value(false)).andExpect(jsonPath("$.items[0].activations").value(1));
     }
 
     @Test
@@ -638,8 +677,8 @@ class WebRegistrationIntegrationTest {
         jdbc.update("INSERT INTO referrals (referrer_id, referral_id) VALUES (?, ?), (?, ?), (?, ?)",
                 parent, keep, otherParent, move, move, child);
         UUID promo = jdbc.queryForObject("""
-                INSERT INTO promo_codes (code, access_days, current_uses, is_referral, referrer_id)
-                VALUES ('moved-code', 15, 2, true, ?) RETURNING id
+                INSERT INTO promo_codes (code, access_days, current_uses, type, referrer_id)
+                VALUES ('moved-code', 15, 2, 'REFERRAL', ?) RETURNING id
                 """, UUID.class, move);
         jdbc.update("INSERT INTO promo_code_uses (promo_code_id, account_id) VALUES (?, ?), (?, ?)", promo, keep, promo, move);
 
@@ -908,10 +947,16 @@ class WebRegistrationIntegrationTest {
                 .andExpect(jsonPath("$.items[0].withdrawalId").value(ids.getLast()));
     }
 
-    @Test
-    void telegramStartActivatesOnlyAfterConsentAndIgnoresOldNumericLinks() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void telegramStartActivatesOnlyAfterConsentAndIgnoresOldNumericLinks(boolean advertising) throws Exception {
         var owner = accounts.saveAndFlush(Account.builder().build());
-        referrals.createReferralCode(owner.getId(), "FRIENDS");
+        if (advertising) {
+            promoCodes.saveAndFlush(PromoCode.builder().code("FRIENDS").accessDays(15)
+                    .type(PromoCodeType.ADVERTISING).build());
+        } else {
+            referrals.createReferralCode(owner.getId(), "FRIENDS");
+        }
         var user = new User(42L, "Test", false);
         var message = mock(Message.class);
         when(message.getFrom()).thenReturn(user);
@@ -942,11 +987,12 @@ class WebRegistrationIntegrationTest {
         when(message.getText()).thenReturn("/start 7654321");
         messageHandler.answerMessage(message, telegram);
         verify(telegram, times(3)).execute(sent.capture());
-        assertEquals(1, sent.getAllValues().stream().filter(m -> m.getText().contains("реферальный промокод")).count());
-        assertEquals(1, referralRepository.count());
+        assertEquals(advertising ? 0 : 1, sent.getAllValues().stream()
+                .filter(m -> m.getText().contains("реферальный промокод")).count());
+        assertEquals(advertising ? 0 : 1, referralRepository.count());
         assertEquals(1, subscriptions.count());
         assertEquals(15, jdbc.queryForObject("SELECT days FROM subscription_changes", Integer.class));
-        assertEquals(owner.getId(), referrals.getReferrerId(telegramUsers.accountId(42L)).orElseThrow());
+        assertEquals(advertising ? null : owner.getId(), referrals.getReferrerId(telegramUsers.accountId(42L)).orElse(null));
     }
 
     @Test

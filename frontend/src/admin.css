@@ -1,0 +1,23 @@
+.advertising-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 32px;
+}
+.advertising-actions { justify-content: flex-end; }
+
+@media (max-width: 760px) {
+  .advertising-row { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+  .advertising-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+
+@media (max-width: 480px) {
+  .admin-tabs .mantine-Tabs-tab { flex-grow: 1; padding-inline: 4px; font-size: 13px; }
+  .admin-tabs .mantine-Tabs-tabSection { display: none; }
+  .advertising-actions .crump-button {
+    min-height: 34px;
+    padding-inline: 8px;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+}

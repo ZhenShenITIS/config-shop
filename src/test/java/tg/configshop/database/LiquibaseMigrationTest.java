@@ -58,7 +58,7 @@ class LiquibaseMigrationTest {
                 SELECT count(*) FROM pg_tables WHERE schemaname = 'public'
                 AND tablename NOT IN ('databasechangelog', 'databasechangeloglock')
                 """, Integer.class));
-        assertEquals(18, jdbc.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class));
+        assertEquals(19, jdbc.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM bot_users", Integer.class));
         jdbc.update("INSERT INTO promo_codes (code, access_days) VALUES ('DAYS', 7)");
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
@@ -83,7 +83,7 @@ class LiquibaseMigrationTest {
             liquibase.update(new Contexts(), new LabelExpression());
         }
 
-        assertEquals(18, jdbc.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class));
+        assertEquals(19, jdbc.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class));
         assertEquals("db/changelog/changes/001-initial-schema.sql",
                 jdbc.queryForObject("SELECT filename FROM databasechangelog WHERE id='001-initial-schema'", String.class));
         assertEquals(100L, jdbc.queryForObject("SELECT amount FROM promo_codes", Long.class));
@@ -202,16 +202,23 @@ class LiquibaseMigrationTest {
         }
         assertEquals(1, jdbc.queryForObject("""
                 SELECT count(*) FROM promo_codes WHERE id=? AND referrer_id=? AND access_days=15
-                AND amount IS NULL AND current_uses=1 AND max_uses=10
+                AND type='REFERRAL' AND amount IS NULL AND current_uses=1 AND max_uses=10
                 """, Integer.class, code, owner));
-        assertEquals(100L, jdbc.queryForObject("SELECT amount FROM promo_codes WHERE code='REGULAR'", Long.class));
+        assertEquals(100L, jdbc.queryForObject("SELECT amount FROM promo_codes WHERE code='REGULAR' AND type='REGULAR'", Long.class));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM promo_code_uses", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM referrals", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM subscription_changes", Integer.class));
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "INSERT INTO promo_codes(code, amount) VALUES ('ref_ABC', 100)"));
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
-                "UPDATE promo_codes SET access_days = 7 WHERE is_referral"));
+                "UPDATE promo_codes SET access_days = 7 WHERE type='REFERRAL'"));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "UPDATE promo_codes SET type='ADVERTISING' WHERE id=?", code));
+        jdbc.update("INSERT INTO promo_codes(code, type, access_days) VALUES ('AD1', 'ADVERTISING', 15)");
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "UPDATE promo_codes SET access_days = 14 WHERE type='ADVERTISING'"));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "INSERT INTO promo_codes(code, type, amount) VALUES ('AD2', 'ADVERTISING', 20)"));
     }
 
     @Test

@@ -131,8 +131,8 @@ public class WebRegistrationService {
             try {
                 promoMessage = switch (trials.start(result.accountId(), referralCode)) {
                     case NONE -> null;
-                    case APPLIED -> "Реферальный промокод применён. Добавлено 15 дней.";
-                    case PENDING -> "Реферальный промокод принят. К подписке добавим 15 дней.";
+                    case APPLIED -> "Промокод применён. Добавлено 15 дней.";
+                    case PENDING -> "Промокод принят. К подписке добавим 15 дней.";
                     case MANUAL_REVIEW -> "Продление требует проверки. Обратитесь в поддержку.";
                     case REJECTED -> "Не удалось применить код. Проверьте его и введите в личном кабинете.";
                 };

@@ -1,13 +1,15 @@
 import {
-  Alert, Badge, Button, Group, Loader, Modal, NumberInput, Pagination, Paper, SegmentedControl,
+  Alert, Badge, Button, CopyButton, Group, Loader, Modal, NumberInput, Pagination, Paper, SegmentedControl,
   SimpleGrid, Stack, Tabs, Text, TextInput, Title,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
-import { MessageCircle, Search, Ticket, Users } from 'lucide-react';
+import { Check, Copy, Megaphone, MessageCircle, Plus, Search, Ticket, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import {
+  getGetAdminAdvertisingCodesQueryKey, useCreateAdminAdvertisingCode, useGetAdminAdvertisingCodes,
+  useGetDashboard, useSetAdminAdvertisingCodeStatus,
   getFindAdminAccountQueryKey, getGetAdminPromosQueryKey, useAdjustAdminAccountBalance, useCreateAdminPromo,
   useFindAdminAccount, useGetAdminAccountOperations, useGetAdminPromos, useGetAdminPromoUses, useGetMe,
   useSetAdminAccountDiscounts, useSetAdminPromoStatus, type AdminAccount, type AdminPromo,
@@ -16,6 +18,7 @@ import { ApiError } from './api/http';
 import { ErrorAlert } from './auth';
 import { OperationRows } from './history';
 import { AdminSupportChats, type ChatSelection } from './support-chat';
+import './admin.css';
 
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 });
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
@@ -58,6 +61,7 @@ export function AdminPage() {
             <Tabs.Tab value="accounts" leftSection={<Users size={17} />}>Аккаунты</Tabs.Tab>
             <Tabs.Tab value="chats" leftSection={<MessageCircle size={17} />}>Чаты</Tabs.Tab>
             <Tabs.Tab value="promos" leftSection={<Ticket size={17} />}>Промокоды</Tabs.Tab>
+            <Tabs.Tab value="advertising" leftSection={<Megaphone size={17} />}>Реклама</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="accounts">
             <Stack gap="lg">
@@ -81,6 +85,7 @@ export function AdminPage() {
             <AdminSupportChats selected={selectedChat} onSelect={setSelectedChat} onOpenAccount={openAccount} />
           </Tabs.Panel>
           <Tabs.Panel value="promos"><Promos openAccount={openAccount} /></Tabs.Panel>
+          <Tabs.Panel value="advertising"><Advertising /></Tabs.Panel>
         </Tabs>}
     </Stack>
   </section>;
@@ -325,5 +330,94 @@ function PromoUses({ promo, onClose, openAccount }: { promo: AdminPromo; onClose
         </ul> : <Text c="dimmed">Активаций пока нет</Text>}
       <PageNav page={page} total={uses.data?.totalPages} onChange={setPage} />
     </Stack>
+  </Modal>;
+}
+
+function Advertising() {
+  const [page, setPage] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const client = useQueryClient();
+  const codes = useGetAdminAdvertisingCodes({ page }, { query: { staleTime: 0 } });
+  const status = useSetAdminAdvertisingCodeStatus();
+  const botUrl = useGetDashboard().data?.telegramBotUrl;
+  const refresh = () => client.invalidateQueries({ queryKey: getGetAdminAdvertisingCodesQueryKey() });
+
+  return <Paper className="dashboard-card" withBorder>
+    <Stack>
+      <Group justify="space-between">
+        <Title order={2}>Рекламные промокоды</Title>
+        <Button leftSection={<Plus size={16} />} onClick={() => setCreating(true)}>Создать код</Button>
+      </Group>
+      <Text size="sm" c="dimmed">
+        Создайте код для каждого размещения. Считаем одну активацию на аккаунт.
+      </Text>
+      <ErrorAlert error={status.error} />
+      {codes.isPending ? <Loader size="sm" aria-label="Загружаем рекламные коды" />
+        : codes.isError ? <ErrorAlert error={codes.error} />
+        : codes.data?.items.length ? <ul className="history-list" role="list">
+          {codes.data.items.map(ad => <li className="history-row advertising-row" key={ad.id}>
+            <div className="admin-identifier">
+              <Group gap="xs">
+                <Text fw={800}>{ad.code}</Text>
+                <Badge color={ad.enabled ? 'teal' : 'gray'} variant="light">
+                  {ad.enabled ? 'Активен' : 'Отключён'}
+                </Badge>
+              </Group>
+              {ad.description && <Text size="sm" c="dimmed">{ad.description}</Text>}
+            </div>
+            <Stack gap={0} align="flex-end">
+              <Text fw={800} size="lg">{ad.activations.toLocaleString('ru-RU')}</Text>
+              <Text size="xs" c="dimmed">Активаций</Text>
+            </Stack>
+            <Group gap="xs" className="advertising-actions">
+              <CopyAdLink label="Сайт" url={window.location.origin + '/?ref=' + encodeURIComponent(ad.code)} />
+              {botUrl && <CopyAdLink label="Telegram" url={botUrl + '?start=' + encodeURIComponent(ad.code)} />}
+              <Button variant="subtle" size="compact-sm" color={ad.enabled ? 'red' : undefined}
+                disabled={status.isPending} onClick={() => status.mutate({ id: ad.id, data: { enabled: !ad.enabled } },
+                  { onSuccess: refresh })}>{ad.enabled ? 'Отключить' : 'Включить'}</Button>
+            </Group>
+          </li>)}
+        </ul> : <Text c="dimmed">Рекламных кодов пока нет</Text>}
+      <PageNav page={page} total={codes.data?.totalPages} onChange={setPage} />
+    </Stack>
+    {creating && <CreateAdvertisingCode onClose={() => setCreating(false)} onCreated={() => {
+      setCreating(false);
+      setPage(0);
+      void refresh();
+    }} />}
+  </Paper>;
+}
+
+function CopyAdLink({ label, url }: { label: string; url: string }) {
+  return <CopyButton value={url}>
+    {({ copied, copy }) => <Button variant="light" size="compact-sm" color={copied ? 'teal' : undefined}
+      aria-label={`Скопировать ссылку (${label})`} onClick={copy}
+      leftSection={copied ? <Check size={15} /> : <Copy size={15} />}>{label}</Button>}
+  </CopyButton>;
+}
+
+function CreateAdvertisingCode({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+  const [code, setCode] = useState('');
+  const [description, setDescription] = useState('');
+  const create = useCreateAdminAdvertisingCode();
+  return <Modal title="Новый рекламный код" opened onClose={() => { if (!create.isPending) onClose(); }}>
+    <form onSubmit={event => {
+      event.preventDefault();
+      create.mutate({ data: { code: code.trim(), description: description.trim() || undefined } }, { onSuccess: onCreated });
+    }}>
+      <Stack>
+        <Text size="sm">
+          Код добавит 15 дней доступа. После активации пользователь не сможет стать чьим-либо рефералом
+          или применить другой рекламный код.
+        </Text>
+        <TextInput label="Промокод" description="От 3 до 20 символов. Латинские буквы, цифры, дефис и подчёркивание"
+          placeholder="NEWS" autoComplete="off" required maxLength={20} pattern="[a-zA-Z0-9_\-]{3,20}"
+          value={code} onChange={event => setCode(event.currentTarget.value)} />
+        <TextInput label="Размещение" placeholder="Например, пост в Telegram-канале" maxLength={255}
+          value={description} onChange={event => setDescription(event.currentTarget.value)} />
+        <ErrorAlert error={create.error} />
+        <Button type="submit" loading={create.isPending}>Создать код</Button>
+      </Stack>
+    </form>
   </Modal>;
 }

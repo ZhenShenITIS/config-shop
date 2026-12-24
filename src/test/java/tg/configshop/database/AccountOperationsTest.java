@@ -21,6 +21,7 @@ import liquibase.database.jvm.JdbcConnection;
 import liquibase.resource.ClassLoaderResourceAccessor;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -750,6 +751,99 @@ class AccountOperationsTest {
                 () -> promos.activatePromoCode(days.code(), other, bean(SubscriptionAccessService.class).list(other).getFirst().id()));
         assertEquals(2, admin.list(0).getTotalElements());
     }
+
+    @Test void advertisingPaginationIncludesUnusedCodesAndExcludesOtherTypes() {
+        var admin = bean(AdminPromoCodeService.class);
+        admin.create("REGULAR", null, 15, null, null);
+        bean(ReferralService.class).createReferralCode(accountId(10), "INVITE");
+        for (int i = 0; i < 21; i++) admin.createAdvertisingCode("AD_" + i, null);
+        var page = admin.advertisingCodes(0);
+        assertEquals(21, page.getTotalElements());
+        assertEquals(20, page.getNumberOfElements());
+        assertEquals(2, page.getTotalPages());
+        assertEquals(1, admin.advertisingCodes(1).getNumberOfElements());
+    }
+
+    @Test void advertisingAndReferralsShareOneBonusButOnlyReferralsCreateLinks() {
+        var admin = bean(AdminPromoCodeService.class);
+        var promos = bean(PromoCodeService.class);
+        var referrals = bean(ReferralService.class);
+        var account = accountId(10);
+        var sub = buyer.getSubscription().getId();
+        var friend = user(20);
+        var friendId = friend.getAccount().getId();
+        var friendSub = friend.getSubscription().getId();
+        var first = admin.createAdvertisingCode("first", "  Channel  ");
+        var second = admin.createAdvertisingCode("second", null);
+        var regular = admin.create("CREDIT", 10L, null, null, null);
+        referrals.createReferralCode(friendId, "INVITE");
+        assertEquals("Channel", first.description());
+        assertEquals(1, admin.list(0).getTotalElements());
+        assertEquals(List.of(second, first), admin.advertisingCodes(0).getContent());
+        assertThrows(PromoCodeNotFoundException.class, () -> admin.setEnabled(first.id(), false));
+        assertThrows(PromoCodeNotFoundException.class, () -> admin.setAdvertisingEnabled(regular.id(), false));
+        admin.setAdvertisingEnabled(first.id(), false);
+        assertThrows(PromoCodeEndedException.class, () -> promos.activateRegistrationPromo("FIRST", account, sub));
+        admin.setAdvertisingEnabled(first.id(), true);
+        assertThrows(SubscriptionAccessException.class, () -> promos.activatePromoCode("first", account, friendSub));
+
+        var activation = (AccessDays) promos.activatePromoCode(" first ", account, sub);
+        assertEquals(15, activation.days());
+        assertFalse(activation.referral());
+        assertEquals(activation, promos.activateRegistrationPromo("FIRST", account, sub));
+        assertTrue(referrals.getReferrerId(account).isEmpty());
+        assertEquals(0, bean(ReferralRepository.class).count());
+        admin.setAdvertisingEnabled(first.id(), false);
+        assertThrows(ReferralPromoCodeAlreadyUsedException.class, () -> promos.activatePromoCode("INVITE", account, sub));
+        assertThrows(ReferralPromoCodeAlreadyUsedException.class, () -> promos.activatePromoCode("SECOND", account, sub));
+        promos.activatePromoCode("CREDIT", account);
+        assertEquals(10, balance.balance(account));
+
+        referrals.createReferralCode(account, "MYCODE");
+        promos.activatePromoCode("MYCODE", friendId, friendSub);
+        assertEquals(account, referrals.getReferrerId(friendId).orElseThrow());
+        assertThrows(ReferralPromoCodeAlreadyUsedException.class, () -> promos.activatePromoCode("SECOND", friendId, friendSub));
+        var ads = admin.advertisingCodes(0).getContent();
+        assertEquals(0, ads.getFirst().activations());
+        assertEquals(1, ads.getLast().activations());
+        assertFalse(ads.getLast().enabled());
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void advertisingOnEitherMergedAccountPreventsInheritingAReferrer(boolean keepAd) {
+        var admin = bean(AdminPromoCodeService.class);
+        UUID keep = accountId(10);
+        UUID move = user(20).getAccount().getId();
+        UUID parent = user(30).getAccount().getId();
+        UUID child = user(40).getAccount().getId();
+        link(parent, keepAd ? move : keep);
+        link(move, child);
+        var ad = admin.createAdvertisingCode("CHANNEL", null);
+        jdbc.update("INSERT INTO promo_code_uses(account_id, promo_code_id) VALUES (?, ?)", keepAd ? keep : move, ad.id());
+        new TransactionTemplate(bean(PlatformTransactionManager.class))
+                .executeWithoutResult(tx -> bean(AccountMergeService.class).merge(keep, move));
+
+        var referrals = bean(ReferralService.class);
+        assertTrue(referrals.getReferrerId(keep).isEmpty());
+        assertEquals(keep, referrals.getReferrerId(child).orElseThrow());
+        assertEquals(1, admin.advertisingCodes(0).getContent().getFirst().activations());
+        referrals.createReferralCode(parent, "INVITE");
+        assertThrows(ReferralPromoCodeAlreadyUsedException.class, () -> bean(PromoCodeService.class)
+                .activatePromoCode("INVITE", keep, buyer.getSubscription().getId()));
+    }
+
+    @Test void mergedProfilesCountOncePerAdvertisingCode() {
+        var admin = bean(AdminPromoCodeService.class);
+        var ad = admin.createAdvertisingCode("CHANNEL", null);
+        UUID keep = accountId(10);
+        UUID move = user(20).getAccount().getId();
+        jdbc.update("INSERT INTO promo_code_uses(account_id, promo_code_id) VALUES (?, ?), (?, ?)", keep, ad.id(), move, ad.id());
+        assertEquals(2, admin.advertisingCodes(0).getContent().getFirst().activations());
+        new TransactionTemplate(bean(PlatformTransactionManager.class))
+                .executeWithoutResult(tx -> bean(AccountMergeService.class).merge(keep, move));
+        assertEquals(1, admin.advertisingCodes(0).getContent().getFirst().activations());
+    }
+
     @ParameterizedTest @ValueSource(booleans = {true, false})
     void accessDaysExtendOnlySelectedSubscriptionAndRecoverAfterTimeout(boolean expired) {
         UUID owner = accountId(10);
@@ -896,7 +990,7 @@ class AccountOperationsTest {
     void referralMenuWorksOnVirtualThreadWithoutCallerTransaction(int codeCount) throws Exception {
         for (int i = 0; i < codeCount; i++) {
             bean(PromoCodeRepository.class).saveAndFlush(PromoCode.builder().code("REF_TEST_" + i)
-                    .accessDays(15).isReferral(true).referrer(buyer.getAccount()).build());
+                    .accessDays(15).type(PromoCodeType.REFERRAL).referrer(buyer.getAccount()).build());
         }
         var callback = new ReferralCallback(bean(ReferralService.class), new TelegramUserService(bean(BotUserRepository.class), balance, bean(SubscriptionAccessService.class)));
         ReflectionTestUtils.setField(callback, "botUsername", "test_bot");
@@ -1019,12 +1113,13 @@ class AccountOperationsTest {
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM subscription_changes", Integer.class));
     }
 
-    @ParameterizedTest @ValueSource(booleans = {true, false})
-    void concurrentReferralsCannotCreateCyclesOrReplaceTheParent(boolean reciprocal) throws Exception {
+    @ParameterizedTest @CsvSource({"true,false", "false,false", "false,true"})
+    void concurrentCodesCannotCreateCyclesOrGrantTwoBonuses(boolean reciprocal, boolean advertising) throws Exception {
         var other = user(20);
         var service = bean(ReferralService.class);
         service.createReferralCode(other.getAccount().getId(), "OTHER");
-        service.createReferralCode(reciprocal ? accountId(10) : user(30).getAccount().getId(), "SECOND");
+        if (advertising) bean(AdminPromoCodeService.class).createAdvertisingCode("SECOND", null);
+        else service.createReferralCode(reciprocal ? accountId(10) : user(30).getAccount().getId(), "SECOND");
         var promos = bean(PromoCodeService.class);
         var start = new CountDownLatch(1);
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -1042,9 +1137,10 @@ class AccountOperationsTest {
                 }));
             }
             start.countDown();
-            assertNotEquals(tasks.getFirst().get(15, TimeUnit.SECONDS), tasks.getLast().get(15, TimeUnit.SECONDS));
+            boolean secondWon = tasks.getLast().get(15, TimeUnit.SECONDS);
+            assertNotEquals(tasks.getFirst().get(15, TimeUnit.SECONDS), secondWon);
+            assertEquals(advertising && secondWon ? 0 : 1, bean(ReferralRepository.class).count());
         }
-        assertEquals(1, bean(ReferralRepository.class).count());
         assertEquals(1, bean(PromoCodeUseRepository.class).count());
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM subscription_changes", Integer.class));
     }

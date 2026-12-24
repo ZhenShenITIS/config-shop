@@ -9,6 +9,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import tg.configshop.dto.AdvertisingCode;
 import tg.configshop.exceptions.AccountNotFoundException;
 import tg.configshop.exceptions.promocode.InvalidSymbolsPromoException;
 import tg.configshop.exceptions.promocode.PromoCodeAlreadyExistException;
@@ -83,6 +84,24 @@ public class AdminController {
         return ResultPage.from(promos.uses(id, page));
     }
 
+    @GetMapping("/advertising")
+    public ResultPage<AdvertisingCode> advertising(@RequestParam(defaultValue = "0") int page) {
+        validatePage(page);
+        return ResultPage.from(promos.advertisingCodes(page));
+    }
+
+    @PostMapping("/advertising")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AdvertisingCode createAdvertisingCode(@Valid @RequestBody AdvertisingRequest request) {
+        return promos.createAdvertisingCode(request.code(), request.description());
+    }
+
+    @PatchMapping("/advertising/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void updateAdvertisingCode(@PathVariable UUID id, @Valid @RequestBody PromoStatusRequest request) {
+        promos.setAdvertisingEnabled(id, request.enabled());
+    }
+
     private static void validatePage(int page) {
         if (page < 0 || page > Integer.MAX_VALUE / 20) throw new IllegalArgumentException("Invalid page");
     }
@@ -116,6 +135,7 @@ public class AdminController {
     public record DiscountsRequest(@NotNull BigDecimal accessDiscount, @NotNull BigDecimal trafficDiscount) { }
     public record PromoRequest(@NotBlank @Size(max = 20) String code, BigDecimal amount, BigDecimal days, BigDecimal maxUses,
                                Instant expiresAt) { }
+    public record AdvertisingRequest(@NotBlank @Size(max = 20) String code, @Size(max = 255) String description) { }
     public record PromoStatusRequest(@NotNull Boolean enabled) { }
 
     public record ResultPage<T>(List<T> items, int page, int totalPages) {

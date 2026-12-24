@@ -164,7 +164,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           {...form.getInputProps('email')} />
         <PasswordInput label="Пароль" autoComplete={isRegister ? 'new-password' : 'current-password'}
           maxLength={72} minLength={isRegister ? 12 : undefined} required {...form.getInputProps('password')} />
-        {isRegister && <TextInput label="Реферальный код" maxLength={255}
+        {isRegister && <TextInput label="Реферальный или рекламный код" maxLength={255}
           description="20 дней доступа с кодом, 5 дней без кода" value={form.values.referralCode}
           onChange={event => {
             form.setFieldValue('referralCode', event.currentTarget.value);
@@ -269,7 +269,7 @@ function EmailConfirmation({ token, referralCode }: { token: string | null; refe
 
   return <AuthCard centered title="Остался один шаг" icon={Mail}>
     <Text>Подтвердите почту, чтобы завершить регистрацию в Crump.</Text>
-    {referralCode && <Text style={{ overflowWrap: 'anywhere' }}>Реферальный код — {referralCode}</Text>}
+    {referralCode && <Text style={{ overflowWrap: 'anywhere' }}>Промокод — {referralCode}</Text>}
     <ErrorAlert error={confirm.error} />
     <Button onClick={() => confirm.mutate({ data: { token, referralCode } })} loading={confirm.isPending}>
       Подтвердить почту

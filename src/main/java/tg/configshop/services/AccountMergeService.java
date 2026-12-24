@@ -6,12 +6,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import tg.configshop.constants.PromoCodeType;
 import tg.configshop.constants.TopUpSource;
 import tg.configshop.exceptions.subscription.SubscriptionChangeInProgressException;
+import tg.configshop.repositories.PromoCodeUseRepository;
 import tg.configshop.repositories.SubscriptionMergeRepository;
 import tg.configshop.repositories.TopUpRepository;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -20,6 +23,7 @@ public class AccountMergeService {
     private final JdbcClient jdbc;
     private final TopUpRepository topUps;
     private final SubscriptionMergeRepository merges;
+    private final PromoCodeUseRepository promoUses;
 
     @Transactional(propagation = Propagation.MANDATORY)
     public UUID merge(UUID telegramAccount, UUID webAccount) {
@@ -86,6 +90,9 @@ public class AccountMergeService {
                         rs.getObject("referrer_id", UUID.class), rs.getObject("referral_id", UUID.class),
                         rs.getObject("created_at", OffsetDateTime.class))).list();
         moveReference("referrals", "referrer_id", keep, move);
+        // Advertising on either profile rules out an incoming referral, even from the retained profile.
+        if (parents.isEmpty() || promoUses.existsByAccount_IdInAndPromoCode_Type(
+                List.of(keep, move), PromoCodeType.ADVERTISING)) return;
         var valid = parents.stream().filter(parent -> !parent.referrerId().equals(keep)
                 && !parent.referrerId().equals(move) && !wouldCreateCycle(keep, parent.referrerId())).toList();
         valid.stream().filter(parent -> parent.referralId().equals(keep)).findFirst()

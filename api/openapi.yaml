@@ -188,6 +188,63 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/AdminAccount' }
         default: { $ref: '#/components/responses/Error' }
+  /api/admin/advertising:
+    get:
+      operationId: getAdminAdvertisingCodes
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminPage'
+      responses:
+        '200':
+          description: Advertising codes with unique activations per code
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, totalPages]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AdvertisingCode' } }
+                  page: { type: integer }
+                  totalPages: { type: integer }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createAdminAdvertisingCode
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, pattern: '^[a-zA-Z0-9_-]{3,20}$' }
+                description: { type: string, maxLength: 255, nullable: true }
+      responses:
+        '201':
+          description: Created advertising code granting 15 days without a referrer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdvertisingCode' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/advertising/{id}:
+    patch:
+      operationId: setAdminAdvertisingCodeStatus
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '204': { description: Advertising code status updated }
+        default: { $ref: '#/components/responses/Error' }
   /api/admin/promos:
     get:
       operationId: getAdminPromos
@@ -801,6 +858,15 @@ components:
         balance: { type: integer, format: int64 }
         accessDiscount: { type: number }
         trafficDiscount: { type: number }
+    AdvertisingCode:
+      type: object
+      required: [id, code, enabled, activations]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        description: { type: string, nullable: true }
+        enabled: { type: boolean }
+        activations: { type: integer, format: int64, minimum: 0 }
     AdminPromoRequest:
       type: object
       required: [code]

@@ -33,3 +33,5 @@ databaseChangeLog:
       file: db/changelog/changes/016-referrals.sql
   - include:
       file: db/changelog/changes/017-subscription-merges.sql
+  - include:
+      file: db/changelog/changes/018-advertising-codes.sql

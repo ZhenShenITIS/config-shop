@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tg.configshop.constants.PromoCodeType;
 import tg.configshop.constants.TopUpSource;
 import tg.configshop.dto.PromoActivation;
 import tg.configshop.events.ReferralCreatedEvent;
@@ -60,7 +61,7 @@ public class PromoCodeServiceImpl implements PromoCodeService {
     @Transactional
     public PromoActivation.AccessDays activateRegistrationPromo(String code, UUID accountId, UUID subscriptionId) {
         if (activate(code, accountId, subscriptionId, true) instanceof PromoActivation.AccessDays days) return days;
-        throw new IllegalStateException("Referral code must grant access days");
+        throw new IllegalStateException("Registration code must grant access days");
     }
 
     @Override
@@ -69,12 +70,12 @@ public class PromoCodeServiceImpl implements PromoCodeService {
         return subscriptionChanges.promoStatus(operationId, accountId);
     }
 
-    private PromoActivation activate(String code, UUID accountId, UUID subscriptionId, boolean referralOnly) {
+    private PromoActivation activate(String code, UUID accountId, UUID subscriptionId, boolean registration) {
         String normalized = code.trim().toUpperCase(Locale.ROOT);
-        boolean referral = promoCodeRepository.referralFlag(normalized).orElseThrow(PromoCodeNotFoundException::new);
-        if (referralOnly && !referral) throw new PromoCodeNotFoundException();
+        var type = promoCodeRepository.findTypeByCode(normalized).orElseThrow(PromoCodeNotFoundException::new);
+        if (registration && !PromoCodeType.REGISTRATION_CODES.contains(type)) throw new PromoCodeNotFoundException();
         // Serialize ancestor checks and writes with other activations and account merges.
-        if (referral) referralRepository.lockTree();
+        if (type == PromoCodeType.REFERRAL) referralRepository.lockTree();
         Account user = accountRepository.findByIdWithLock(accountId).orElseThrow();
         PromoCode promoCode = getPromoCode(normalized);
         if (promoCode.getAccessDays() != null) {
@@ -97,20 +98,22 @@ public class PromoCodeServiceImpl implements PromoCodeService {
                     .orElseThrow(PromoCodeAlreadyUsedException::new);
         }
         checkUseLimit(promoCode);
-        if (promoCode.getIsReferral()) {
-            var owner = promoCode.getReferrer();
-            if (owner.getId().equals(user.getId())) throw new SelfReferralException();
+        boolean referral = promoCode.getType() == PromoCodeType.REFERRAL;
+        if (referral && promoCode.getReferrer().getId().equals(user.getId())) throw new SelfReferralException();
+        if (PromoCodeType.REGISTRATION_CODES.contains(promoCode.getType())) {
             if (referralRepository.findByReferral_Id(user.getId()).isPresent()
-                    || promoCodeUseRepository.existsByAccountAndPromoCode_IsReferralTrue(user)) {
+                    || promoCodeUseRepository.existsByAccountAndPromoCode_TypeIn(user, PromoCodeType.REGISTRATION_CODES)) {
                 throw new ReferralPromoCodeAlreadyUsedException();
             }
-            if (referralRepository.isAccountAncestorOf(user.getId(), owner.getId())) throw new CyclicReferralException();
+        }
+        if (referral && referralRepository.isAccountAncestorOf(user.getId(), promoCode.getReferrer().getId())) {
+            throw new CyclicReferralException();
         }
         // Share the activation ID with the queued extension. Account merges can remove duplicate use records.
         var use = recordUse(promoCode, user);
         var result = subscriptionChanges.reservePromo(use.getId(), user.getId(), subscriptionId, promoCode.getId(),
-                promoCode.getAccessDays(), promoCode.getIsReferral());
-        if (promoCode.getIsReferral()) {
+                promoCode.getAccessDays(), referral);
+        if (referral) {
             var owner = promoCode.getReferrer();
             referralRepository.save(Referral.builder().referrer(owner).referral(user).build());
             events.publishEvent(new ReferralCreatedEvent(owner.getId()));

@@ -48,7 +48,7 @@ public class WebPromoCodeController {
         } catch (CyclicReferralException e) {
             throw new WebAuthException(HttpStatus.CONFLICT, "cyclic_referral", "Этот код создаёт цикл приглашений.");
         } catch (ReferralPromoCodeAlreadyUsedException e) {
-            throw new WebAuthException(HttpStatus.CONFLICT, "already_referred", "У вас уже есть пригласивший.");
+            throw new WebAuthException(HttpStatus.CONFLICT, "already_referred", "Рекламный или реферальный код можно применить только один раз.");
         } catch (PromoCodeNotFoundException e) {
             throw new WebAuthException(HttpStatus.NOT_FOUND, "promo_not_found", "Промокод не найден.");
         } catch (PromoSubscriptionRequiredException e) {

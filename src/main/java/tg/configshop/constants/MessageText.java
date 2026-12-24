@@ -174,7 +174,7 @@ public enum MessageText {
 
     PROMO_ENDED("⏳ <b>Срок действия или лимит активаций исчерпан</b>"),
 
-    REFERRAL_PROMO_ALREADY_USED("👥 <b>Вы уже активировали реферальный промокод</b>"),
+    REFERRAL_PROMO_ALREADY_USED("👥 <b>Рекламный или реферальный код можно применить только один раз</b>"),
 
     CYCLIC_REFERRAL_EXCEPTION("🔄 <b>Вы пытаетесь использовать промокод кого-то из своих рефералов</b>"),
 

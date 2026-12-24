@@ -5,6 +5,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import tg.configshop.constants.PromoCodeType;
 import tg.configshop.constants.TopUpSource;
 import tg.configshop.dto.ReferralOverview;
 import tg.configshop.exceptions.promocode.PromoCodeAlreadyExistException;
@@ -49,8 +50,8 @@ public class ReferralServiceImpl implements ReferralService {
         if (automatic && !existing.isEmpty()) return existing.getFirst();
         if (existing.size() >= 10) throw new TooManyReferralPromoException();
         try {
-            codes.saveAndFlush(PromoCode.builder().code(code).isReferral(true).referrer(owner)
-                    .accessDays(15).maxUses(automatic ? 1000 : 10000).build());
+            codes.saveAndFlush(PromoCode.builder().code(code).type(PromoCodeType.REFERRAL).referrer(owner)
+                    .accessDays(PromoCodeType.REGISTRATION_BONUS_DAYS).maxUses(automatic ? 1000 : 10000).build());
         } catch (DataIntegrityViolationException e) {
             throw new PromoCodeAlreadyExistException();
         }
