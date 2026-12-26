@@ -17,9 +17,8 @@ import { createRoot } from 'react-dom/client';
 import logoUrl from '../src/assets/logo-snowflake.svg?no-inline';
 import { DeviceIllustration } from '../src/device-illustration';
 import { theme } from '../src/theme';
-import { TrafficNote } from '../src/traffic-note';
 import { detectDevice, devices, downloads, importLink, type Device } from './clients';
-import { formatTraffic, readSubscription, type Subscription } from './panel';
+import { readSubscription, type Subscription } from './panel';
 
 const site = 'https://crumpapp.xyz';
 const dashboard = site + '/dashboard';
@@ -47,23 +46,19 @@ function Header() {
 }
 
 function SubscriptionBanner({ subscription }: { subscription: Subscription }) {
-  const { url, status, expires, used, limit } = subscription;
+  const { url, status, expires } = subscription;
   const [qr, setQr] = useState(false);
   const clipboard = useClipboard({ timeout: 2500 });
   const active = status === 'ACTIVE';
   const date = expires.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
   const label = active ? 'Активна до ' + date : status === 'EXPIRED' ? 'Истекла ' + date
-    : status === 'LIMITED' ? 'Трафик исчерпан' : 'Подписка отключена';
+    : status === 'LIMITED' ? 'Доступ ограничен' : 'Подписка отключена';
 
   return <section className="guide-banner">
     <div className="site-inner guide-intro">
       <div>
         <h1>Настройка <span>VPN</span></h1>
-        <div className="guide-summary">
-          <span className={active ? 'is-active' : 'is-inactive'}>{label}</span>
-          <span>Платный трафик* {formatTraffic(used)} из {limit ? formatTraffic(limit) : '∞'}</span>
-          <TrafficNote />
-        </div>
+        <div className={active ? 'guide-summary' : 'guide-summary is-inactive'}>{label}</div>
         {active ? <div className="guide-actions">
           <Button onClick={() => clipboard.copy(url)} leftSection={clipboard.copied ? <Check /> : <Copy />}>
             {clipboard.copied ? 'Скопировано' : 'Скопировать ссылку'}
@@ -188,7 +183,6 @@ function App({ subscription }: { subscription: Subscription | null }) {
 const panel = document.getElementById('sbpg');
 const subscription = import.meta.env.DEV ? {
   url: 'https://example.invalid/demo', status: 'ACTIVE', expires: new Date('2027-03-15'),
-  used: 15.3 * 1024 ** 3, limit: 100 * 1024 ** 3,
 } : readSubscription(panel?.dataset.panel ?? '', location.href);
 panel?.remove();
 

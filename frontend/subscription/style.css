@@ -21,11 +21,9 @@
   font-weight: 760;
 }
 .guide-intro h1 span { color: #087cd2; }
-.guide-summary, .guide-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.guide-summary { gap: 6px 22px; margin: 14px 0 22px; font: 520 15px/1.5 var(--crump-display); }
-.guide-summary p { max-width: 62ch; }
-.guide-summary span:first-child { display: inline-flex; gap: 9px; align-items: center; }
-.guide-summary span:first-child::before {
+.guide-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.guide-summary { display: flex; align-items: center; gap: 9px; margin: 14px 0 22px; font: 520 15px/1.5 var(--crump-display); }
+.guide-summary::before {
   content: '';
   width: 9px;
   height: 9px;
@@ -34,7 +32,7 @@
   box-shadow: 0 0 0 4px #23c4871f;
   margin-left: 4px;
 }
-.guide-summary .is-inactive:first-child::before { background: #c25318; box-shadow: 0 0 0 4px #e56b181c; }
+.guide-summary.is-inactive::before { background: #c25318; box-shadow: 0 0 0 4px #e56b181c; }
 main .crump-button {
   text-transform: none;
   letter-spacing: 0;
@@ -117,7 +115,7 @@ main .crump-button:is(:not([data-variant]), [data-variant="filled"]):hover { bac
   .guide-layout h3 { font-size: 17px; }
   .guide-intro { min-height: 0; position: relative; }
   .guide-intro .hero-visual { position: absolute; right: 0; top: 20px; width: min(24%, 128px); }
-  .guide-summary { flex-direction: column; align-items: flex-start; font-size: 14px; margin: 12px 0 18px; }
+  .guide-summary { font-size: 14px; margin: 12px 0 18px; }
   .guide-banner {
     background: linear-gradient(#f5fbff00 35%, #f5fbffbf 62%, #f5fbff00 85%),
       #f5fbff url('../src/assets/mountains.webp') 70% bottom / auto 100% no-repeat;

@@ -8,7 +8,6 @@ import {
 } from './api/generated/configShop';
 import { ApiError } from './api/http';
 import { ErrorAlert } from './auth';
-import { TrafficNote } from './traffic-note';
 
 const money = new Intl.NumberFormat('ru-RU', {
   style: 'currency', currency: 'RUB', maximumFractionDigits: 0,
@@ -89,9 +88,9 @@ export function TrafficPurchaseAction({ accountId, id, balance, canStart = true 
 
   return <>
     <Button variant="light" onClick={() => setOpened(true)}>
-      {attempt ? 'Проверить покупку трафика' : 'Купить трафик'}
+      {attempt ? 'Проверить покупку ГБ' : 'Купить трафик обходов'}
     </Button>
-    <Modal opened={opened} onClose={close} title="Покупка трафика" centered
+    <Modal opened={opened} onClose={close} title="Покупка трафика обходов" centered
       closeOnEscape={!purchase.isPending} closeOnClickOutside={!purchase.isPending}>
       <Stack>
         {storageFailed && <Alert color="red" role="alert">Браузер не смог сохранить данные покупки.</Alert>}
@@ -113,12 +112,12 @@ export function TrafficPurchaseAction({ accountId, id, balance, canStart = true 
             close();
           }}>Закрыть покупку</Button>
         </> : attempt ? <>
-          {result?.status === 'APPLYING' && <Alert color="blue" role="status">Покупка оплачена. Проверяем начисление трафика.</Alert>}
+          {result?.status === 'APPLYING' && <Alert color="blue" role="status">Покупка оплачена. Проверяем начисление ГБ.</Alert>}
           <Text>{attempt.trafficGb} ГБ · {money.format(attempt.price)}</Text>
           <Button loading={purchase.isPending} onClick={() => void submit(attempt)}>
             {result ? 'Проверить начисление' : 'Продолжить покупку'}
           </Button>
-        </> : packages.isPending ? <Loader size="sm" aria-label="Загружаем пакеты трафика" />
+        </> : packages.isPending ? <Loader size="sm" aria-label="Загружаем пакеты трафика обходов" />
           : !packages.data ? <>
             <ErrorAlert error={packages.error} />
             <Button variant="light" loading={packages.isFetching} onClick={() => void packages.refetch()}>Повторить</Button>
@@ -129,13 +128,12 @@ export function TrafficPurchaseAction({ accountId, id, balance, canStart = true 
             }
           }}>
             <Stack>
-              <Radio.Group label="Пакет платного трафика*" value={selectedSize} onChange={setSelectedSize}>
+              <Radio.Group label="Выберите пакет" value={selectedSize} onChange={setSelectedSize}>
                 <Stack mt="xs" gap="sm">
                   {packages.data.map(pack => <Radio key={pack.trafficGb} value={String(pack.trafficGb)}
                     label={pack.trafficGb + ' ГБ · ' + money.format(pack.price)} />)}
                 </Stack>
               </Radio.Group>
-              <TrafficNote />
               <Group justify="space-between">
                 <Text size="sm" c="dimmed">Баланс</Text>
                 <Text fw={600}>{money.format(balance)}</Text>

@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { decryptLink } from '@incy/link-encoder/sync';
 import { detectDevice, devices, downloads, importLink } from './clients.ts';
-import { formatTraffic, readSubscription } from './panel.ts';
+import { readSubscription } from './panel.ts';
 
 const url = 'https://tw1.example.org/Demo_01-test';
 function payload(overrides = {}) {
   const user = {
     shortUuid: 'Demo_01-test', username: 'Тест', userStatus: 'ACTIVE',
-    expiresAt: '2027-03-15T00:00:00Z', trafficUsedBytes: '1024', trafficLimitBytes: '0',
+    expiresAt: '2027-03-15T00:00:00Z',
     ...overrides,
   };
   return Buffer.from(JSON.stringify({ response: { isFound: true, user, links: ['private'] } })).toString('base64');
@@ -24,18 +24,22 @@ test('Сборка сохраняет шаблон EJS и загружает ф�
 
 test('Берём только данные нужной подписки и публичный адрес без query и hash', () => {
   assert.deepEqual(readSubscription(payload(), url + '?ref=test#section'), {
-    url, status: 'ACTIVE', expires: new Date('2027-03-15T00:00:00Z'), used: 1024, limit: 0,
+    url, status: 'ACTIVE', expires: new Date('2027-03-15T00:00:00Z'),
   });
   const second = readSubscription(payload({ shortUuid: 'Another', userStatus: 'LIMITED' }),
     'https://tw1.example.org/sub/alias/');
   assert.equal(second.url, 'https://tw1.example.org/sub/Another');
   assert.equal(second.status, 'LIMITED');
-  assert.equal(formatTraffic(1024 ** 3), '1 ГБ');
+});
+
+test('Инструкция не зависит от счётчиков трафика панели', () => {
+  const data = payload({ trafficUsedBytes: '1024', trafficLimitBytes: 'unknown' });
+  assert.deepEqual(readSubscription(data, url), readSubscription(payload(), url));
 });
 
 test('Некорректный ответ не создаёт ссылку для импорта', () => {
   for (const data of ['', 'bad', payload({ shortUuid: '../path' }), payload({ expiresAt: 'invalid' }),
-    payload({ trafficLimitBytes: 'unknown' }), Buffer.from('{"response":{"isFound":false}}').toString('base64')]) {
+    Buffer.from('{"response":{"isFound":false}}').toString('base64')]) {
     assert.equal(readSubscription(data, url), null);
   }
 });

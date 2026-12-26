@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -29,12 +30,23 @@ import static org.mockito.Mockito.when;
 
 class SubscriptionCallbackTest {
     @Test
-    void explainsMonthlyTrafficAllowanceInSubscriptionAndPurchaseMenus() throws Exception {
-        for (String text : new String[]{subscriptionMessage(null).getText(),
-                MessageText.BUY_SUBSCRIPTION_MENU_PERIOD.getMessageText(), MessageText.BUY_TRAFFIC_MENU.getMessageText()}) {
-            assertTrue(text.contains("* На базовых серверах бесплатно доступен 1 ТБ трафика в месяц."));
-            assertTrue(text.contains("Всё сверх 1 ТБ учитывается как платный трафик."));
+    void quotesTrafficRulesOnlyInSubscription() throws Exception {
+        var text = subscriptionMessage(null).getText();
+        assertTrue(text.contains("Трафик обходов: <b>"));
+        assertTrue(text.contains("""
+                <blockquote>• Обычные подключения НЕ расходуют трафик обходов
+                • Для обычных подключений доступно 1 ТБ трафика в месяц
+                • Расход больше 1 ТБ в месяц на обычных подключениях будет использовать трафик обходов</blockquote>
+                """));
+        for (var message : MessageText.values()) {
+            if (message != MessageText.SUBSCRIPTION) {
+                assertFalse(message.getMessageText().contains("1 ТБ"), message.name());
+            }
         }
+        assertFalse(MessageText.BUY_SUBSCRIPTION_MENU_PERIOD.getMessageText().contains("*"));
+        assertFalse(MessageText.BUY_TRAFFIC_MENU.getMessageText().contains("*"));
+        assertTrue(MessageText.BUY_TRAFFIC_MENU.getMessageText().contains("Покупка трафика обходов"));
+        assertTrue(MessageText.TRAFFIC_PURCHASE_SUCCESS.getMessageText().formatted(10).contains("10 ГБ</b> трафика обходов"));
     }
 
     @Test
@@ -45,8 +57,7 @@ class SubscriptionCallbackTest {
         String escaped = "https://example.com/subscription-id?x=1&amp;y=2";
         assertTrue(result.getText().contains(
                 "<blockquote><a href=\"" + escaped + "\">" + escaped + "</a></blockquote>"));
-        assertTrue(result.getText().contains("открыть инструкцию"));
-        assertTrue(result.getText().contains("из буфера обмена"));
+        assertTrue(result.getText().stripTrailing().endsWith("</a></blockquote>"));
         assertEquals("42", result.getChatId());
         assertEquals(10, result.getMessageId());
         var rows = result.getReplyMarkup().getKeyboard();

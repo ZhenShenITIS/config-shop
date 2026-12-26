@@ -7,7 +7,7 @@ import { ErrorAlert } from './auth';
 
 const labels: Record<OperationHistoryItem['type'], string> = {
   SUBSCRIPTION_PURCHASE: 'Покупка доступа',
-  TRAFFIC_PURCHASE: 'Покупка трафика',
+  TRAFFIC_PURCHASE: 'Покупка трафика обходов',
   DEVICE_PURCHASE: 'Покупка устройств',
   TOP_UP_EXTERNAL: 'Пополнение баланса',
   ADMIN: 'Корректировка баланса',

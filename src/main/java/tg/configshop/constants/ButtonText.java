@@ -19,7 +19,7 @@ public enum ButtonText {
     WITHDRAW("📤 Вывод"),
     BUY_SUB("💳 Продлить / Купить"),
     BUY_SUBSCRIPTION("📄 Продлить / купить доступ"),
-    BUY_TRAFFIC("📊 Докупить трафик"),
+    BUY_TRAFFIC("📊 Докупить трафик обходов"),
     CONFIRM_PAYMENT("✅ Оплатить %d ₽"),
     CONFIRM_BUY("✅ Подтвердить"),
     TRAFFIC_PACKAGE("📊 %d ГБ — %d ₽"),

@@ -49,7 +49,7 @@ public class SubscriptionCallback implements Callback {
                 userService.getBalance(userId),
                 statusEmoji, dateEnd, daysLeft,
                 usedTrafficGb, limitTrafficGb,
-                connectionInstructions(url)
+                connectionLink(url)
         ).replace("/ 0.00", "/ ∞").replace("/ 0,00", "/ ∞");
 
         var keyboard = InlineKeyboardMarkup.builder();
@@ -90,12 +90,11 @@ public class SubscriptionCallback implements Callback {
         }
     }
 
-    private String connectionInstructions(String url) {
+    private String connectionLink(String url) {
         if (url == null) return "Ссылка для подключения пока недоступна.";
         return """
                 🔗 <b>Ссылка для подключения</b>
                 <blockquote>%s</blockquote>
-                Нажмите на ссылку, чтобы открыть инструкцию. Для ручной настройки скопируйте ссылку и добавьте её в VPN-клиент из буфера обмена.
                 """.formatted(TelegramLinks.anchor(url));
     }
 }

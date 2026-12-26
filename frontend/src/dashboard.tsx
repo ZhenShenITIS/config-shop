@@ -180,7 +180,7 @@ function DashboardView({ account }: { account: Dashboard }) {
         </Group>
         {merging && (account.mergeStatus === 'REVIEW'
           ? <Alert color="yellow">Объединение подписок требует проверки. Обратитесь в поддержку.</Alert>
-          : <Alert>Объединяем подписки. Срок и трафик обновятся автоматически.</Alert>)}
+          : <Alert>Объединяем подписки. Данные обновятся автоматически.</Alert>)}
         {subscription
           ? <SubscriptionView key={subscription.id + account.mergeStatus} merging={merging}
               id={subscription.id} accountId={account.accountId} balance={account.balance}
@@ -252,11 +252,11 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew, merging }
             </>}
       </div>
       <div>
-        <Text size="sm" c="dimmed">Платный трафик*</Text>
+        <Text size="sm" c="dimmed">Трафик обходов</Text>
         <Text fw={600}>{traffic.format(usedTrafficGb)} ГБ {trafficLimitGb > 0
           ? 'из ' + traffic.format(trafficLimitGb) + ' ГБ' : '· безлимит'}</Text>
         {trafficLimitGb > 0 && <Progress mt="sm" value={Math.min(100, 100 * usedTrafficGb / trafficLimitGb)}
-          aria-label="Использовано трафика" />}
+          aria-label="Использовано трафика обходов" />}
       </div>
     </div>
     <TrafficNote />
@@ -265,7 +265,6 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew, merging }
       <div className="connection-panel">
         <Stack gap="sm">
           <Title order={3} size="h4">Подключение</Title>
-          <Text size="sm" c="dimmed">Откройте страницу подписки с инструкцией или скопируйте ссылку и добавьте её в VPN-клиент по URL</Text>
           <Group>
             <InstructionButton url={link}>Открыть инструкцию</InstructionButton>
             <Button variant="light" leftSection={<Copy size={16} />} onClick={() => void copy(link, 'Ссылка скопирована')}>Скопировать ссылку</Button>
@@ -302,7 +301,7 @@ function TelegramMergeDetails() {
     <summary>Какая ссылка на VPN останется?</summary>
     <Text size="sm">Если вы пополняли только один аккаунт, сохранится его ссылка. В остальных случаях
       останется ссылка аккаунта, который вы создали раньше.</Text>
-    <Text size="sm">Срок подписки и трафик сложатся, только если вы пополняли оба аккаунта.</Text>
+    <Text size="sm">Сроки подписок сложатся, только если вы пополняли оба аккаунта.</Text>
     <Text size="sm">На устройствах со второй ссылкой замените её на ссылку из личного кабинета.</Text>
   </details>;
 }

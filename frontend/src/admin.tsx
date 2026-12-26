@@ -212,7 +212,7 @@ function DiscountEditor({ account, onUpdate }: { account: AdminAccount; onUpdate
         <Title order={3}>Персональные скидки</Title>
         <NumberInput label="Доступ, %" value={access} onChange={setAccess} min={0} max={99.9999} decimalScale={4}
           decimalSeparator="," required />
-        <NumberInput label="Пакеты трафика, %" value={traffic} onChange={setTraffic} min={0} max={99.9999}
+        <NumberInput label="Трафик обходов, %" value={traffic} onChange={setTraffic} min={0} max={99.9999}
           decimalScale={4} decimalSeparator="," required />
         <ErrorAlert error={mutation.error} />
         <Button type="submit" disabled={!valid} loading={mutation.isPending}>Сохранить скидки</Button>

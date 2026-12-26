@@ -11,7 +11,6 @@ import { restoreSession, useSession } from './api/http';
 import logoUrl from './assets/logo-snowflake.svg?no-inline';
 import { DeviceIllustration } from './device-illustration';
 import { InstructionButton, useSubscriptionConnection } from './subscription-instructions';
-import { TrafficNote } from './traffic-note';
 
 const sections = [
   { hash: '#features', label: 'Преимущества' },
@@ -209,8 +208,7 @@ export function Home() {
           </li>
           <li>
             <h3>Включите VPN</h3>
-            Выберите сервер* и подключитесь. Чтобы продлить доступ, выберите срок и оплатите подписку в кабинете
-            <TrafficNote />
+            Выберите сервер и подключитесь. Чтобы продлить доступ, выберите срок и оплатите подписку в кабинете
           </li>
         </ol>
         <Button component={Link} to={destination} rightSection={<ArrowRight size={19} />}>
