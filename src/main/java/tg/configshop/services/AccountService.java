@@ -7,6 +7,7 @@ import tg.configshop.dto.AccountDetails;
 import tg.configshop.exceptions.AccountNotFoundException;
 import tg.configshop.model.Account;
 import tg.configshop.repositories.AccountRepository;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -17,6 +18,11 @@ public class AccountService {
 
     @Transactional
     public UUID createAccount() { return accounts.save(Account.builder().build()).getId(); }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> findIdByTelegramId(long telegramId) {
+        return accounts.findIdByTelegramId(telegramId);
+    }
 
     @Transactional(readOnly = true)
     public AccountDetails getAccount(UUID accountId) {

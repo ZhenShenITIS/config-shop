@@ -2,6 +2,7 @@ package tg.configshop.web.security;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -36,8 +37,10 @@ import java.util.Base64;
 @Configuration
 @EnableConfigurationProperties(WebAuthProperties.class)
 public class WebSecurityConfig {
+    private static final PathPatternRequestMatcher BOT_STATUS = PathPatternRequestMatcher.withDefaults()
+            .matcher(HttpMethod.GET, "/internal/v1/subscription/{telegramId}");
     private static final AuthenticationEntryPoint UNAUTHORIZED = (request, response, exception) -> {
-        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, BOT_STATUS.matches(request) ? "ApiKey" : "Bearer");
         writeError(response, 401, "unauthorized");
     };
     private static final AccessDeniedHandler FORBIDDEN = (request, response, exception) ->
@@ -109,7 +112,7 @@ public class WebSecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain integrationSecurity(HttpSecurity http) throws Exception {
+    SecurityFilterChain integrationSecurity(HttpSecurity http, @Value("${CRUMP_API_KEYS:}") String botKeys) throws Exception {
         return http.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(AbstractHttpConfigurer::disable)
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/webhook", "/internal/remnawave/webhook"))
@@ -118,6 +121,7 @@ public class WebSecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers(BOT_STATUS).access(new BotApiKeys(botKeys))
                         .requestMatchers(HttpMethod.POST, "/webhook", "/internal/remnawave/webhook").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/prometheus", "/actuator/info").permitAll()
                         .anyRequest().denyAll())

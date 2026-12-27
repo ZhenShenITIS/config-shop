@@ -53,6 +53,7 @@ import tg.configshop.quartz.services.SchedulerService;
 import tg.configshop.repositories.*;
 import tg.configshop.services.BalanceService;
 import tg.configshop.services.ReferralService;
+import tg.configshop.services.RegistrationService;
 import tg.configshop.web.registration.RegistrationRateLimiter;
 import tg.configshop.services.AccountLinkService;
 import tg.configshop.exceptions.AccountLinkException;
@@ -122,6 +123,7 @@ class WebRegistrationIntegrationTest {
     @Autowired ReferralRepository referralRepository;
     @Autowired RemnawaveSubscriptionRepository subscriptions;
     @Autowired ReferralService referrals;
+    @Autowired RegistrationService registration;
     @Autowired tg.configshop.services.WithdrawalService withdrawals;
     @Autowired BalanceService balances;
     @Autowired PasswordEncoder passwordEncoder;
@@ -140,6 +142,7 @@ class WebRegistrationIntegrationTest {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("support.photos.directory", () -> supportPhotos.toString());
         registry.add("web.auth.admin-emails", () -> "support-operator@example.com");
+        registry.add("CRUMP_API_KEYS", () -> "ocr:ocr-key,pdf:pdf-key");
     }
 
     @BeforeEach
@@ -724,6 +727,63 @@ class WebRegistrationIntegrationTest {
         assertEquals("telegram_already_linked", assertThrows(AccountLinkException.class,
                 () -> telegramLinks.issue(webUser.getId())).getError());
         verifyNoInteractions(remote, scheduler, sender);
+    }
+
+    @Test
+    void botKeysOnlyAuthorizeSubscriptionChecks() throws Exception {
+        String path = "/internal/v1/subscription/5000000000";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "ApiKey"));
+        mvc.perform(get("/internal/v1/subscription/0").header("X-API-Key", "pdf-key"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(path).header("X-API-Key", "invalid")).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header("X-API-Key", "ocr-key", "pdf-key")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/me").header("X-API-Key", "ocr-key")).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header("X-API-Key", "ocr-key"))
+                .andExpect(status().isOk()).andExpect(content().string("{\"active\":false}"));
+        assertEquals(0, accounts.count());
+        verifyNoInteractions(remote);
+    }
+
+    @Test
+    void botSeesTrialAndExpiryWithoutCaching() throws Exception {
+        var account = accounts.saveAndFlush(Account.builder().build());
+        jdbc.update("INSERT INTO bot_users(telegram_id, account_id) VALUES (?, ?)", 5000000000L, account.getId());
+        String path = "/internal/v1/subscription/5000000000";
+        mvc.perform(get(path).header("X-API-Key", "pdf-key"))
+                .andExpect(status().isOk()).andExpect(content().string("{\"active\":false}"));
+        verifyNoInteractions(remote);
+
+        var trial = registration.createTrialSubscription(account.getId());
+        var ref = subscriptions.findById(trial.id()).orElseThrow().remnawaveRef();
+        when(remote.getUser(ref)).thenAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            return RemnawaveUserResponse.builder().id(ref.id()).expireAt(Instant.now().plusSeconds(3600)).build();
+        }).thenReturn(RemnawaveUserResponse.builder().id(ref.id()).expireAt(Instant.EPOCH).build());
+        mvc.perform(get(path).header("X-API-Key", "pdf-key"))
+                .andExpect(status().isOk()).andExpect(content().string("{\"active\":true}"));
+        mvc.perform(get(path).header("X-API-Key", "pdf-key"))
+                .andExpect(status().isOk()).andExpect(content().string("{\"active\":false}"));
+        verify(remote, times(2)).getUser(ref);
+    }
+
+    @Test
+    void botIgnoresArchivedSubscriptionsAndDistinguishesPanelFailureFromExpiry() throws Exception {
+        var account = accounts.saveAndFlush(Account.builder().build());
+        jdbc.update("INSERT INTO bot_users(telegram_id, account_id) VALUES (?, ?)", 42L, account.getId());
+        subscriptions.saveAndFlush(RemnawaveSubscription.builder().account(account)
+                .remnawaveId(1L).archived(true).build());
+        String path = "/internal/v1/subscription/42";
+        mvc.perform(get(path).header("X-API-Key", "ocr-key"))
+                .andExpect(status().isOk()).andExpect(content().string("{\"active\":false}"));
+        verifyNoInteractions(remote);
+
+        var current = subscriptions.saveAndFlush(RemnawaveSubscription.builder().account(account)
+                .remnawaveId(2L).build());
+        when(remote.getUser(current.remnawaveRef())).thenThrow(new ResourceAccessException("timeout"));
+        mvc.perform(get(path).header("X-API-Key", "ocr-key"))
+                .andExpect(status().isServiceUnavailable()).andExpect(content().string(""));
+        verify(remote).getUser(current.remnawaveRef());
     }
 
     @Test

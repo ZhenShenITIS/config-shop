@@ -7,6 +7,7 @@ import tg.configshop.dto.UserTrafficInGigabytes;
 import tg.configshop.exceptions.subscription.SubscriptionAccessException;
 import tg.configshop.external_api.remnawave.RemnawaveClient;
 import tg.configshop.external_api.remnawave.dto.user.RemnawaveUserResponse;
+import tg.configshop.model.RemnawaveSubscription;
 import tg.configshop.util.DateUtil;
 
 import java.util.Objects;
@@ -19,7 +20,16 @@ public class ExternalSubscriptionService {
     private final SubscriptionChangeService changes;
 
     public RemnawaveUser getExternalUser(UUID accountId, UUID subscriptionId) {
-        var subscription = subscriptions.requireOwned(accountId, subscriptionId);
+        return toUser(loadUser(subscriptions.requireOwned(accountId, subscriptionId)), null);
+    }
+
+    public boolean hasActiveSubscription(UUID accountId) {
+        return subscriptions.unarchived(accountId).stream()
+                .anyMatch(subscription -> !DateUtil.isExpired(loadUser(subscription).expireAt()));
+    }
+
+    private RemnawaveUserResponse loadUser(RemnawaveSubscription subscription) {
+        var subscriptionId = subscription.getId();
         RemnawaveUserResponse response;
         try {
             response = remnawaveClient.getUser(subscription.remnawaveRef());
@@ -30,7 +40,7 @@ public class ExternalSubscriptionService {
             throw new IllegalStateException("Missing Remnawave subscription data for " + subscriptionId);
         if (subscription.getRemnawaveId() != null && !Objects.equals(subscription.getRemnawaveId(), response.id()))
             throw new IllegalStateException("Conflicting Remnawave ID for subscription " + subscriptionId);
-        return toUser(response, null);
+        return response;
     }
 
     public RemnawaveUser getExternalUserWithConnection(UUID accountId, UUID subscriptionId) {

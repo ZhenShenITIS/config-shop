@@ -1,14 +1,28 @@
 package tg.configshop.web.security;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
 import java.util.Base64;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class WebSecurityConfigTest {
     private final WebSecurityConfig config = new WebSecurityConfig();
+
+    @Test
+    void botKeysDefaultToDenyAndRejectAmbiguousConfiguration() {
+        var request = new MockHttpServletRequest();
+        request.addHeader("X-API-Key", "test-key");
+        var context = new RequestAuthorizationContext(request);
+        assertFalse(new BotApiKeys("").authorize(() -> null, context).isGranted());
+        for (String config : List.of("ocr:", "ocr", "ocr:key,pdf:key", "ocr:first,ocr:second")) {
+            assertThrows(IllegalArgumentException.class, () -> new BotApiKeys(config));
+        }
+    }
 
     @Test
     void rejectsMissingMalformedAndShortSecret() {

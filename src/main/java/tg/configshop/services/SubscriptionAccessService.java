@@ -17,9 +17,14 @@ public class SubscriptionAccessService {
     private final AccountService accounts;
 
     @Transactional(readOnly = true)
+    List<RemnawaveSubscription> unarchived(UUID accountId) {
+        return subscriptions.findByAccount_IdOrderByCreatedAtAscIdAsc(accountId);
+    }
+
+    @Transactional(readOnly = true)
     public List<SubscriptionSummary> list(UUID accountId) {
         accounts.requireAccount(accountId);
-        return subscriptions.findByAccount_IdOrderByCreatedAtAscIdAsc(accountId).stream()
+        return unarchived(accountId).stream()
                 .map(s -> new SubscriptionSummary(s.getId(), accountId, s.getShortId())).toList();
     }
 
