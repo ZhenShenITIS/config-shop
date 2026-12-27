@@ -42,7 +42,7 @@ public class BuySubMenuCallback implements Callback {
                         .build())));
         keyboard.keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
                 .text(ButtonText.BACK.getText())
-                .callbackData(CallbackName.BUY_MENU.getCallbackName())
+                .callbackData(CallbackName.SUBSCRIPTION.getCallbackName())
                 .build()));
 
         EditMessageText editMessage = EditMessageText.builder()

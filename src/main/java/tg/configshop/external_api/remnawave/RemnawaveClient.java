@@ -13,6 +13,7 @@ public interface RemnawaveClient {
     RemnawaveUserResponse getUserByUsername (String username);
     RemnawaveUserResponse updateSubscription (RemnawaveUserRef user, Instant expireAt, Integer hwidDeviceLimit);
     RemnawaveUserResponse updateTrafficLimit (RemnawaveUserRef user, Long trafficLimitBytes);
+    RemnawaveUserResponse revokeSubscription(RemnawaveUserRef user);
     RemnawaveUserResponse resetUserTraffic (RemnawaveUserRef user);
     RemnawaveUserResponse updateTrafficLimitAndInternalSquads (RemnawaveUserRef user, Long trafficLimitBytes, List<String> activeInternalSquads);
     RemnawaveUserResponse updateMergedSubscription(RemnawaveUserRef user, Instant expiry, long limit, List<String> squads);

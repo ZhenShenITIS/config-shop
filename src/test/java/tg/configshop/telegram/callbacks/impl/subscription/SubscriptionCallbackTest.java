@@ -9,6 +9,8 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import tg.configshop.constants.CallbackName;
 import tg.configshop.constants.MessageText;
+import tg.configshop.dto.RemnawaveUser;
+import tg.configshop.dto.UserTrafficInGigabytes;
 import tg.configshop.external_api.remnawave.RemnawaveClient;
 import tg.configshop.external_api.remnawave.dto.user.RemnawaveUserResponse;
 import tg.configshop.external_api.remnawave.dto.user.UserTraffic;
@@ -25,7 +27,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class SubscriptionCallbackTest {
@@ -65,10 +69,14 @@ class SubscriptionCallbackTest {
         var copy = rows.getFirst().getFirst();
         assertEquals("Скопировать ссылку", copy.getText());
         assertEquals(rawUrl, copy.getCopyText().getText());
-        var instructions = rows.get(1).getFirst();
+        var instructions = rows.getFirst().get(1);
         assertEquals("Инструкция", instructions.getText());
         assertEquals(rawUrl, instructions.getUrl());
-        assertEquals(CallbackName.BUY_MENU.getCallbackName(), rows.get(2).getFirst().getCallbackData());
+        assertEquals("Перевыпустить ссылку на подписку", rows.get(1).getFirst().getText());
+        assertEquals(CallbackName.REISSUE_LINK.getCallbackName() + ":" + RemnawaveUser.linkVersion(rawUrl),
+                rows.get(1).getFirst().getCallbackData());
+        assertEquals(CallbackName.BUY_SUB_MENU.getCallbackName(), rows.get(2).getFirst().getCallbackData());
+        assertEquals(CallbackName.BUY_TRAFFIC_MENU.getCallbackName(), rows.get(2).get(1).getCallbackData());
         assertEquals(CallbackName.BACK_TO_MENU.getCallbackName(), rows.getLast().getFirst().getCallbackData());
     }
 
@@ -81,11 +89,58 @@ class SubscriptionCallbackTest {
         var longer = subscriptionMessage(limit + "b");
         assertTrue(longer.getText().contains(limit + "b</a></blockquote>"));
         var rows = longer.getReplyMarkup().getKeyboard();
-        assertEquals(3, rows.size());
+        assertEquals(4, rows.size());
         assertEquals(limit + "b", rows.getFirst().getFirst().getUrl());
         var missing = subscriptionMessage(null);
         assertTrue(missing.getText().contains("Ссылка для подключения пока недоступна"));
         assertEquals(2, missing.getReplyMarkup().getKeyboard().size());
+    }
+
+    @Test
+    void confirmsInPlaceAndUsesOnlyTheNewLinkAfterReissue() throws Exception {
+        String oldUrl = "https://example.com/old";
+        String newUrl = "https://example.com/new";
+        var firstButton = subscriptionMessage(oldUrl).getReplyMarkup().getKeyboard().get(1).getFirst();
+        var users = mock(TelegramUserService.class);
+        var client = mock(TelegramClient.class);
+        var service = mock(ExternalSubscriptionService.class);
+        var callback = new ReissueLinkCallback(users, service, new SubscriptionCallback(users, service));
+        var query = new CallbackQuery();
+        query.setFrom(new User(42L, "Test", false));
+        var message = mock(Message.class);
+        when(message.getChatId()).thenReturn(42L);
+        when(message.getMessageId()).thenReturn(10);
+        query.setMessage(message);
+        query.setData(firstButton.getCallbackData());
+        callback.processCallback(query, client);
+        verifyNoInteractions(service);
+
+        var edit = ArgumentCaptor.forClass(EditMessageText.class);
+        verify(client).execute(edit.capture());
+        var confirm = edit.getValue();
+        confirm.validate();
+        assertTrue(confirm.getText().contains("перестанут работать"));
+        var rows = confirm.getReplyMarkup().getKeyboard();
+        assertEquals(CallbackName.SUBSCRIPTION.getCallbackName(), rows.getLast().getFirst().getCallbackData());
+        query.setData(rows.getFirst().getFirst().getCallbackData());
+        assertTrue(query.getData().length() <= 64);
+        var owner = tg.configshop.TestUsers.user(42L, "remote", 123L);
+        var accountId = owner.getAccount().getId();
+        var id = owner.getSubscription().getId();
+        when(users.accountId(42L)).thenReturn(accountId);
+        when(users.subscriptionId(42L)).thenReturn(id);
+        when(service.reissueLink(accountId, id, RemnawaveUser.linkVersion(oldUrl)))
+                .thenReturn(RemnawaveUser.builder().subscriptionUrl(newUrl).expireAt(Instant.now())
+                        .userTraffic(new UserTrafficInGigabytes(1, 1)).build());
+        callback.processCallback(query, client);
+        verify(client, times(2)).execute(edit.capture());
+        var updated = edit.getValue();
+        updated.validate();
+        assertEquals(10, updated.getMessageId());
+        assertFalse(updated.getText().contains(oldUrl));
+        var connections = updated.getReplyMarkup().getKeyboard().getFirst();
+        assertEquals(newUrl, connections.getFirst().getCopyText().getText());
+        assertEquals(newUrl, connections.getLast().getUrl());
     }
 
     private EditMessageText subscriptionMessage(String rawUrl) throws Exception {

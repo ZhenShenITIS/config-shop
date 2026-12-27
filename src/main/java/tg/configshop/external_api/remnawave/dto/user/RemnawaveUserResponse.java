@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.Builder;
 import tg.configshop.external_api.remnawave.dto.squads.InternalSquad;
 
+import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 
@@ -23,4 +24,14 @@ public record RemnawaveUserResponse(
         String subscriptionUrl,
         List<InternalSquad> activeInternalSquads
 ) {
+    public String safeSubscriptionUrl() {
+        if (subscriptionUrl == null) return null;
+        try {
+            var uri = URI.create(subscriptionUrl);
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && uri.getUserInfo() == null
+                    ? subscriptionUrl : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
 }

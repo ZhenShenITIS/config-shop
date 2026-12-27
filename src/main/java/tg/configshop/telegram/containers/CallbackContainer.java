@@ -22,7 +22,7 @@ public class CallbackContainer {
         }
         // Old messages still contain buttons for the device menu and the previous tariff selector.
         redirect(map, REFERRAL, REF_LIST, REF_ANALYTICS);
-        redirect(map, SUBSCRIPTION, DEVICES, DELETE_DEVICES, BUY_MORE_DEVICES,
+        redirect(map, SUBSCRIPTION, BUY_MENU, DEVICES, DELETE_DEVICES, BUY_MORE_DEVICES,
                 CONFIRM_DEVICE_PURCHASE, PREVIEW_DEVICE_PURCHASE);
         redirect(map, BUY_SUB_MENU, BUY_PERIOD_30, BUY_PERIOD_90, BUY_PERIOD_180, BUY_PERIOD_360);
         callbacks = ImmutableMap.copyOf(map);

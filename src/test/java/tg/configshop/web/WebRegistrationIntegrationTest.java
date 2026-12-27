@@ -772,6 +772,60 @@ class WebRegistrationIntegrationTest {
     }
 
     @Test
+    void reissuesOnlyAnOwnedCurrentLinkAndRecoversAfterLostResponse() throws Exception {
+        when(clock.instant()).thenReturn(Instant.now());
+        var account = accounts.saveAndFlush(Account.builder().build());
+        var other = accounts.saveAndFlush(Account.builder().build());
+        var owned = subscriptions.saveAndFlush(RemnawaveSubscription.builder().account(account)
+                .remnawaveId(10L).remnawaveUuid("panel-user").shortId("old").build());
+        var foreign = subscriptions.saveAndFlush(RemnawaveSubscription.builder().account(other)
+                .remnawaveId(20L).remnawaveUuid("other").build());
+        var user = verifiedWebUser(account.getId(), "rotate@example.com");
+        var auth = authorization(user.getEmail());
+        var path = "/api/me/subscriptions/" + owned.getId();
+        var reissue = path + "/reissue-link";
+        var expiry = Instant.now().plusSeconds(86400);
+        var old = RemnawaveUserResponse.builder().id(10L).uuid("panel-user").expireAt(expiry).hwidDeviceLimit(0)
+                .shortUuid("old").subscriptionUrl("https://example.net/old").build();
+        var updated = RemnawaveUserResponse.builder().id(10L).uuid("panel-user").expireAt(expiry).hwidDeviceLimit(0)
+                .shortUuid("new").subscriptionUrl("https://example.net/new").build();
+        var recovered = RemnawaveUserResponse.builder().id(10L).uuid("panel-user").expireAt(expiry).hwidDeviceLimit(0)
+                .shortUuid("final").subscriptionUrl("https://example.net/final").build();
+
+        mvc.perform(post(reissue)).andExpect(status().isUnauthorized());
+        mvc.perform(postJson(reissue, Map.of()).header(HttpHeaders.AUTHORIZATION, auth)).andExpect(status().isBadRequest());
+        mvc.perform(postJson("/api/me/subscriptions/" + foreign.getId() + "/reissue-link",
+                Map.of("linkVersion", "a".repeat(43))).header(HttpHeaders.AUTHORIZATION, auth)).andExpect(status().isNotFound());
+        verifyNoInteractions(remote);
+
+        when(remote.getUser(owned.remnawaveRef())).thenReturn(old, old, updated, updated, recovered);
+        when(remote.revokeSubscription(owned.remnawaveRef())).thenAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            return updated;
+        }).thenThrow(new ResourceAccessException("timeout"));
+
+        var details = mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var version = new ObjectMapper().readTree(details.getContentAsString()).get("linkVersion").asText();
+        var request = Map.of("linkVersion", version);
+        var response = mvc.perform(postJson(reissue, request).header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.connectionUrl").value(updated.subscriptionUrl()))
+                .andReturn().getResponse();
+        assertEquals("new", subscriptions.findById(owned.getId()).orElseThrow().getShortId());
+        mvc.perform(postJson(reissue, request).header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("link_changed"));
+        verify(remote).revokeSubscription(owned.remnawaveRef());
+
+        var next = new ObjectMapper().readTree(response.getContentAsString()).get("linkVersion").asText();
+        mvc.perform(postJson(reissue, Map.of("linkVersion", next)).header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isServiceUnavailable());
+        mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, auth)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.connectionUrl").value(recovered.subscriptionUrl()));
+        assertEquals("final", subscriptions.findById(owned.getId()).orElseThrow().getShortId());
+        verify(remote, times(2)).revokeSubscription(owned.remnawaveRef());
+    }
+
+    @Test
     void supportChatExchangesPrivatePhotosAndSurvivesAccountMerge() throws Exception {
         when(clock.instant()).thenReturn(Instant.now());
         UUID telegramAccount = accounts.saveAndFlush(Account.builder().build()).getId();

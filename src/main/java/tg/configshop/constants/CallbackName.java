@@ -10,6 +10,7 @@ public enum CallbackName {
     // start-menu
     BALANCE("1"),
     SUBSCRIPTION("2"),
+    REISSUE_LINK("reissue"),
     PROMO_CODE("3"),
     PROMO_SUBSCRIPTION("promoSub"),
     REFERRAL("4"),

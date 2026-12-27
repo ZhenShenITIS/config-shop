@@ -8,11 +8,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import tg.configshop.constants.SubscriptionChangeStatus;
 import tg.configshop.dto.PromoActivation.AccessDays;
+import tg.configshop.dto.RemnawaveUser;
 import tg.configshop.dto.RenewalOperation;
 import tg.configshop.dto.RenewalOptions;
 import tg.configshop.dto.RenewalTerms;
 import tg.configshop.dto.SubscriptionChangeResult;
 import tg.configshop.exceptions.subscription.InsufficientBalanceException;
+import tg.configshop.exceptions.subscription.StaleSubscriptionLinkException;
 import tg.configshop.exceptions.subscription.SubscriptionAccessException;
 import tg.configshop.exceptions.subscription.SubscriptionChangeConflictException;
 import tg.configshop.exceptions.subscription.SubscriptionChangeInProgressException;
@@ -238,6 +240,11 @@ public class SubscriptionChangeService {
         try {
             var owned = subscriptions.requireOwned(accountId, subscriptionId);
             var current = readPanel(owned);
+            // A revoke may have succeeded even if its response was lost.
+            if (current.safeSubscriptionUrl() != null && current.shortUuid() != null) {
+                validateConnection(owned, current);
+                syncShortId(owned, current);
+            }
             // Old in-flight changes can still need their recorded device limits for reconciliation.
             if (current.subscriptionUrl() != null && !current.subscriptionUrl().isBlank()
                     && !Objects.equals(current.hwidDeviceLimit(), 0)
@@ -247,6 +254,49 @@ public class SubscriptionChangeService {
             return current;
         } finally {
             lock.unlock();
+        }
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public RemnawaveUserResponse reissueLink(UUID accountId, UUID subscriptionId, String expectedVersion) {
+        var lock = lock(subscriptionId);
+        lock.lock();
+        try {
+            var owned = subscriptions.requireOwned(accountId, subscriptionId);
+            requireNoActiveChange(subscriptionId);
+            var current = readPanel(owned);
+            validateConnection(owned, current);
+            if (!RemnawaveUser.linkVersion(current.subscriptionUrl()).equals(expectedVersion)) {
+                throw new StaleSubscriptionLinkException();
+            }
+
+            var updated = panel.revokeSubscription(owned.remnawaveRef());
+            validateConnection(owned, updated);
+            if (updated.shortUuid().equals(current.shortUuid())
+                    || updated.subscriptionUrl().equals(current.subscriptionUrl())) {
+                throw new IllegalStateException("Remnawave did not rotate the subscription link");
+            }
+            syncShortId(owned, updated);
+            return updated;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void validateConnection(RemnawaveSubscription owned, RemnawaveUserResponse user) {
+        if (user == null || user.expireAt() == null || user.shortUuid() == null || user.shortUuid().isBlank()
+                || !apiVersion.identifier(owned.remnawaveRef()).equals(apiVersion.isV2() ? user.uuid() : user.id())
+                || (owned.getRemnawaveId() != null && user.id() != null && !owned.getRemnawaveId().equals(user.id()))
+                || user.safeSubscriptionUrl() == null) {
+            throw new IllegalStateException("Incomplete or conflicting Remnawave connection");
+        }
+    }
+
+    private void syncShortId(RemnawaveSubscription owned, RemnawaveUserResponse user) {
+        var shortId = user.shortUuid();
+        if (shortId.equals(owned.getShortId())) return;
+        if (subscriptionRecords.updateShortId(owned.getId(), owned.getAccount().getId(), shortId) != 1) {
+            throw new SubscriptionAccessException();
         }
     }
 

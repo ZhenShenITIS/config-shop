@@ -56,6 +56,19 @@ class RemnawaveClientTest {
 
     @ParameterizedTest
     @ValueSource(ints = {2, 3})
+    void revokesBothLinkAndPasswordsUsingSelectedIdentifier(int version) {
+        setup(version);
+        String identifier = version == 2 ? USER.uuid() : USER.id().toString();
+        expectJson(HttpMethod.POST, "/api/users/" + identifier + "/actions/revoke", "{\"revokeOnlyPasswords\":false}")
+                .andRespond(withSuccess(response(version), MediaType.APPLICATION_JSON));
+        var updated = client.revokeSubscription(USER);
+        assertEquals("https://subscription.test/short", updated.subscriptionUrl());
+        assertEquals("short", updated.shortUuid());
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 3})
     void patchBodiesContainExactlyOneIdentifier(int version) {
         setup(version);
         String identity = version == 2 ? "\"uuid\":\"old-user-uuid\"" : "\"id\":9876543210";

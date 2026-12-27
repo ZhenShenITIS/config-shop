@@ -54,6 +54,7 @@ import tg.configshop.constants.*;
 import tg.configshop.dto.PaymentView;
 import tg.configshop.dto.PlategaCallback;
 import tg.configshop.dto.PromoActivation.AccessDays;
+import tg.configshop.dto.RemnawaveUser;
 import tg.configshop.dto.RenewalTerms;
 import tg.configshop.dto.TopUpView;
 import tg.configshop.dto.TrafficPurchase;
@@ -1579,11 +1580,42 @@ class AccountOperationsTest {
         assertEquals(0, bean(PurchaseRepository.class).count());
     }
 
+    @Test void reissueRequiresNewCredentialsAndTheSamePanelUser() {
+        var owner = accountId(10);
+        var subscription = buyer.getSubscription();
+        var panel = bean(RemnawaveClient.class);
+        var service = bean(ExternalSubscriptionService.class);
+        var records = bean(RemnawaveSubscriptionRepository.class);
+        var expiry = Instant.now().plusSeconds(86400);
+        var current = RemnawaveUserResponse.builder().id(10L).expireAt(expiry)
+                .shortUuid("old").subscriptionUrl("https://example.net/old").build();
+        var version = RemnawaveUser.linkVersion(current.subscriptionUrl());
+        var wrongUser = RemnawaveUserResponse.builder().id(42L).expireAt(expiry)
+                .shortUuid("other").subscriptionUrl("https://example.net/other").build();
+        var unsafe = RemnawaveUserResponse.builder().id(10L).expireAt(expiry)
+                .shortUuid("unsafe").subscriptionUrl("http://example.net/unsafe").build();
+        var updated = RemnawaveUserResponse.builder().id(10L).expireAt(expiry)
+                .shortUuid("new").subscriptionUrl("https://example.net/new").build();
+        when(panel.getUser(subscription.remnawaveRef())).thenReturn(current);
+        when(panel.revokeSubscription(subscription.remnawaveRef())).thenReturn(current, wrongUser, unsafe, updated);
+
+        for (int attempt = 0; attempt < 3; attempt++) {
+            assertThrows(IllegalStateException.class, () -> service.reissueLink(owner, subscription.getId(), version));
+            assertNull(records.findById(subscription.getId()).orElseThrow().getShortId());
+        }
+        var result = service.reissueLink(owner, subscription.getId(), version);
+        assertEquals(updated.subscriptionUrl(), result.subscriptionUrl());
+        assertEquals("new", records.findById(subscription.getId()).orElseThrow().getShortId());
+        assertEquals(0, bean(PurchaseRepository.class).count());
+        assertEquals(0, bean(BalanceLogRepository.class).count());
+    }
+
     @Test void everySubscriptionEntryPointRejectsForeignOwnerBeforeSideEffects() {
         UUID id=bean(AccountService.class).createAccount(), foreign=buyer.getSubscription().getId();
         List<Runnable> attempts=List.of(
                 () -> bean(SubscriptionService.class).renewSubscription(UUID.randomUUID(), id, foreign, 30, 0, 179),
                 () -> bean(TrafficPackageService.class).buyTraffic(id, foreign, UUID.randomUUID(), 10, 10),
+                () -> bean(ExternalSubscriptionService.class).reissueLink(id, foreign, "stale"),
                 () -> bean(ExternalSubscriptionService.class).getExternalUserWithConnection(id,foreign),
                 () -> bean(ExternalSubscriptionService.class).getExternalUser(id,foreign));
         for(var attempt:attempts) assertThrows(IllegalArgumentException.class,attempt::run);

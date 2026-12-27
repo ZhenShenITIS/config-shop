@@ -9,7 +9,6 @@ import tg.configshop.external_api.remnawave.RemnawaveClient;
 import tg.configshop.external_api.remnawave.dto.user.RemnawaveUserResponse;
 import tg.configshop.util.DateUtil;
 
-import java.net.URI;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -37,7 +36,7 @@ public class ExternalSubscriptionService {
     public RemnawaveUser getExternalUserWithConnection(UUID accountId, UUID subscriptionId) {
         try {
             var response = changes.connectionDetails(accountId, subscriptionId);
-            return toUser(response, connectionUrl(response.subscriptionUrl()));
+            return toUser(response, response.safeSubscriptionUrl());
         } catch (SubscriptionAccessException e) {
             throw e;
         } catch (IllegalArgumentException e) {
@@ -45,15 +44,9 @@ public class ExternalSubscriptionService {
         }
     }
 
-    private static String connectionUrl(String value) {
-        if (value == null) return null;
-        try {
-            var uri = URI.create(value);
-            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && uri.getUserInfo() == null
-                    ? value : null;
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+    public RemnawaveUser reissueLink(UUID accountId, UUID subscriptionId, String expectedVersion) {
+        var response = changes.reissueLink(accountId, subscriptionId, expectedVersion);
+        return toUser(response, response.safeSubscriptionUrl());
     }
 
     private static RemnawaveUser toUser(RemnawaveUserResponse response, String url) {

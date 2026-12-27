@@ -7,34 +7,49 @@ import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import tg.configshop.constants.ButtonText;
 import tg.configshop.constants.CallbackName;
 import tg.configshop.constants.MessageText;
 import tg.configshop.dto.RemnawaveUser;
 import tg.configshop.services.ExternalSubscriptionService;
+import tg.configshop.telegram.SubscriptionSelectionException;
 import tg.configshop.telegram.TelegramUserService;
 import tg.configshop.telegram.callbacks.Callback;
 import tg.configshop.telegram.message_body.TelegramLinks;
+import tg.configshop.util.StringUtil;
 
 @Component
 @RequiredArgsConstructor
 public class SubscriptionCallback implements Callback {
-    private final CallbackName callbackName = CallbackName.SUBSCRIPTION;
     private final TelegramUserService userService;
     private final ExternalSubscriptionService externalSubscriptionService;
 
     @Override
     public CallbackName getCallback() {
-        return callbackName;
+        return CallbackName.SUBSCRIPTION;
     }
 
     @Override
     public void processCallback(CallbackQuery callbackQuery, TelegramClient telegramClient) {
-        Long userId = callbackQuery.getFrom().getId();
+        Long userId = privateChatUser(callbackQuery);
         RemnawaveUser remoteUser = externalSubscriptionService.getExternalUserWithConnection(
                 userService.accountId(userId), userService.subscriptionId(userId));
 
+        show(callbackQuery, telegramClient, remoteUser, "");
+    }
+
+    static Long privateChatUser(CallbackQuery query) {
+        Long userId = query.getFrom().getId();
+        if (query.getMessage() == null || !userId.equals(query.getMessage().getChatId())) {
+            throw new SubscriptionSelectionException("Откройте подписку в личном чате с ботом.");
+        }
+        return userId;
+    }
+
+    void show(CallbackQuery callbackQuery, TelegramClient telegramClient, RemnawaveUser remoteUser, String notice) {
+        Long userId = callbackQuery.getFrom().getId();
         double usedTrafficGb = remoteUser.userTraffic().usedTraffic();
         double limitTrafficGb = remoteUser.trafficLimitGigaBytes();
 
@@ -44,7 +59,7 @@ public class SubscriptionCallback implements Callback {
         String url = remoteUser.subscriptionUrl();
         String temp = MessageText.SUBSCRIPTION.getMessageText();
         String text = temp.formatted(
-                callbackQuery.getFrom().getFirstName(),
+                StringUtil.getSafeHtmlString(callbackQuery.getFrom().getFirstName()),
                 userId,
                 userService.getBalance(userId),
                 statusEmoji, dateEnd, daysLeft,
@@ -54,26 +69,25 @@ public class SubscriptionCallback implements Callback {
 
         var keyboard = InlineKeyboardMarkup.builder();
         if (url != null) {
-            TelegramLinks.copyButton("Скопировать ссылку", url)
-                    .map(InlineKeyboardRow::new).ifPresent(keyboard::keyboardRow);
-            keyboard.keyboardRow(new InlineKeyboardRow(
-                    InlineKeyboardButton.builder().text("Инструкция").url(url).build()));
+            var connection = new InlineKeyboardRow();
+            TelegramLinks.copyButton("Скопировать ссылку", url).ifPresent(connection::add);
+            connection.add(InlineKeyboardButton.builder().text("Инструкция").url(url).build());
+            keyboard.keyboardRow(connection);
+            String reissue = CallbackName.REISSUE_LINK.getCallbackName() + ":" + remoteUser.linkVersion();
+            keyboard.keyboardRow(new InlineKeyboardRow(button(ButtonText.REISSUE_LINK, reissue)));
         }
-        InlineKeyboardMarkup markup = keyboard
-                .keyboardRow(new InlineKeyboardRow(
-                        InlineKeyboardButton.builder()
-                                .text(ButtonText.BUY_SUB.getText())
-                                .callbackData(CallbackName.BUY_MENU.getCallbackName())
-                                .build()
-                ))
-                .keyboardRow(new InlineKeyboardRow(
-                        InlineKeyboardButton.builder()
-                                .text(ButtonText.BACK.getText())
-                                .callbackData(CallbackName.BACK_TO_MENU.getCallbackName())
-                                .build()
-                ))
-                .build();
+        keyboard.keyboardRow(new InlineKeyboardRow(
+                button(ButtonText.BUY_SUBSCRIPTION, CallbackName.BUY_SUB_MENU.getCallbackName()),
+                button(ButtonText.BUY_TRAFFIC, CallbackName.BUY_TRAFFIC_MENU.getCallbackName())));
+        keyboard.keyboardRow(new InlineKeyboardRow(button(ButtonText.BACK, CallbackName.BACK_TO_MENU.getCallbackName())));
+        edit(callbackQuery, telegramClient, notice + text, keyboard.build());
+    }
 
+    static InlineKeyboardButton button(ButtonText label, String data) {
+        return InlineKeyboardButton.builder().text(label.getText()).callbackData(data).build();
+    }
+
+    static void edit(CallbackQuery callbackQuery, TelegramClient telegramClient, String text, InlineKeyboardMarkup markup) {
         EditMessageText editMessage = EditMessageText.builder()
                 .chatId(callbackQuery.getMessage().getChatId())
                 .messageId(callbackQuery.getMessage().getMessageId())
@@ -85,8 +99,8 @@ public class SubscriptionCallback implements Callback {
 
         try {
             telegramClient.execute(editMessage);
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (TelegramApiException e) {
+            throw new IllegalStateException("Cannot display subscription", e);
         }
     }
 

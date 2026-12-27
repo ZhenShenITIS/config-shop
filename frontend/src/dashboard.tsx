@@ -1,11 +1,12 @@
-import { ActionIcon, Alert, Badge, Button, Group, Loader, Paper, Progress, Stack, Text, Title } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, Group, Loader, Modal, Paper, Progress, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, CalendarClock, Check, Copy, History, LogOut, RefreshCw, Send, Ticket, Wallet } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
-  getGetRenewalOptionsQueryKey, logout, useGetDashboard, useIssueTelegramCode,
+  getGetRenewalOptionsQueryKey, getGetSubscriptionQueryKey, logout, useGetDashboard, useIssueTelegramCode,
+  useReissueSubscriptionLink,
   type Dashboard, type RenewalRequest,
 } from './api/generated/configShop';
 import { ApiError, setSession, withSessionLock } from './api/http';
@@ -237,7 +238,7 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew, merging }
     </Group>
   </Stack>;
 
-  const { active, expiresAt, usedTrafficGb, trafficLimitGb, connectionUrl: link } = subscription.data;
+  const { active, expiresAt, usedTrafficGb, trafficLimitGb, connectionUrl: link, linkVersion } = subscription.data;
 
   return <Stack gap="lg">
     <div className="subscription-stats">
@@ -268,11 +269,52 @@ function SubscriptionView({ id, accountId, balance, hasRenewal, renew, merging }
           <Group>
             <InstructionButton url={link}>Открыть инструкцию</InstructionButton>
             <Button variant="light" leftSection={<Copy size={16} />} onClick={() => void copy(link, 'Ссылка скопирована')}>Скопировать ссылку</Button>
+            {!merging && linkVersion && <ReissueLinkButton key={linkVersion} id={id} linkVersion={linkVersion} />}
           </Group>
         </Stack>
       </div>
     ) : <Alert color="yellow">Ссылка для подключения пока недоступна.</Alert>)}
   </Stack>;
+}
+
+function ReissueLinkButton({ id, linkVersion }: { id: string; linkVersion: string }) {
+  const [opened, setOpened] = useState(false);
+  const client = useQueryClient();
+  const queryKey = getGetSubscriptionQueryKey(id);
+  const reissue = useReissueSubscriptionLink({
+    mutation: {
+      onSuccess: async details => {
+        await client.cancelQueries({ queryKey });
+        client.setQueryData(queryKey, details);
+        notifications.show({ color: 'teal', message: 'Ссылка перевыпущена. Добавьте её на все свои устройства.' });
+      },
+      onError: async error => {
+        notifications.show({ color: 'red', message: error instanceof ApiError
+          ? error.message : 'Не удалось подтвердить перевыпуск. Проверьте текущую ссылку.' });
+        await client.invalidateQueries({ queryKey });
+      },
+      onSettled: () => setOpened(false),
+    },
+  });
+
+  return <>
+    <Button variant="subtle" leftSection={<RefreshCw size={16} />} onClick={() => setOpened(true)}>
+      Перевыпустить ссылку
+    </Button>
+    <Modal opened={opened} onClose={() => !reissue.isPending && setOpened(false)} centered
+      title="Перевыпустить ссылку на подписку?" withCloseButton={!reissue.isPending}>
+      <Stack>
+        <Text>Старая ссылка и подключения по ней перестанут работать. На всех своих устройствах нужно будет
+          добавить новую ссылку. Срок подписки и остаток трафика сохранятся.</Text>
+        <Group justify="flex-end">
+          <Button variant="default" disabled={reissue.isPending} onClick={() => setOpened(false)}>Отмена</Button>
+          <Button loading={reissue.isPending} onClick={() => reissue.mutate({ id, data: { linkVersion } })}>
+            Перевыпустить
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  </>;
 }
 
 function TelegramBotButton({ url, variant }: { url: string; variant?: 'outline' | 'filled' }) {

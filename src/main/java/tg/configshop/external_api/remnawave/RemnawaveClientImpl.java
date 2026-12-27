@@ -50,11 +50,11 @@ public class RemnawaveClientImpl implements RemnawaveClient {
 
     @Override
     public RemnawaveUserResponse getUser(RemnawaveUserRef user) {
-        return remnawaveRestClient.get()
+        var result = remnawaveRestClient.get()
                 .uri("/api/users/{identifier}", apiVersion.identifier(user))
-                .retrieve()
-                .body(RemnawaveUserRootResponse.class)
-                .response();
+                .retrieve().body(RemnawaveUserRootResponse.class);
+        if (result == null) throw new IllegalStateException("Empty Remnawave user response");
+        return result.response();
     }
 
     @Override
@@ -88,6 +88,16 @@ public class RemnawaveClientImpl implements RemnawaveClient {
                 .body(RemnawaveUserRootResponse.class)
                 .response();
 
+    }
+
+    @Override
+    public RemnawaveUserResponse revokeSubscription(RemnawaveUserRef user) {
+        var result = remnawaveRestClient.post()
+                .uri("/api/users/{identifier}/actions/revoke", apiVersion.identifier(user))
+                .body(java.util.Map.of("revokeOnlyPasswords", false))
+                .retrieve().body(RemnawaveUserRootResponse.class);
+        if (result == null) throw new IllegalStateException("Empty Remnawave revoke response");
+        return result.response();
     }
 
     @Override

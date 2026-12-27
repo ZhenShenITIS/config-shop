@@ -445,6 +445,33 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
+  /api/me/subscriptions/{id}/reissue-link:
+    parameters:
+      - $ref: '#/components/parameters/SubscriptionId'
+    post:
+      operationId: reissueSubscriptionLink
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [linkVersion]
+              properties:
+                linkVersion: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+      responses:
+        '200':
+          description: Updated connection details after revoking the previous link and credentials
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubscriptionDetails' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
   /api/me/subscriptions/{id}/renewal-options:
     parameters:
       - $ref: '#/components/parameters/AccessPurchaseTarget'
@@ -1162,7 +1189,7 @@ components:
           enum: [REJECTED, DONE, IN_PROGRESS, null]
     SubscriptionDetails:
       type: object
-      required: [id, expiresAt, active, usedTrafficGb, trafficLimitGb, connectionUrl]
+      required: [id, expiresAt, active, usedTrafficGb, trafficLimitGb, connectionUrl, linkVersion]
       properties:
         id: { type: string, format: uuid }
         expiresAt: { type: string, format: date-time }
@@ -1170,3 +1197,4 @@ components:
         usedTrafficGb: { type: number }
         trafficLimitGb: { type: number, description: Zero represents unlimited traffic }
         connectionUrl: { type: string, nullable: true }
+        linkVersion: { type: string, nullable: true, description: Version of the displayed link required for reissue }

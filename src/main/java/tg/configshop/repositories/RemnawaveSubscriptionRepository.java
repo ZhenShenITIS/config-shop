@@ -30,6 +30,10 @@ public interface RemnawaveSubscriptionRepository extends JpaRepository<Remnawave
     @Query("select s from RemnawaveSubscription s where s.remnawaveUuid = :remnawaveUuid")
     Optional<RemnawaveSubscription> findByRemnawaveUuidWithLock(String remnawaveUuid);
     @Modifying @Transactional
+    @Query("update RemnawaveSubscription s set s.shortId = :shortId where s.id = :id and s.account.id = :accountId and not s.archived")
+    int updateShortId(UUID id, UUID accountId, String shortId);
+
+    @Modifying @Transactional
     @Query("update RemnawaveSubscription s set s.remnawaveId = :remnawaveId where s.id = :id and s.remnawaveId is null")
     int updateRemnawaveId(UUID id, Long remnawaveId);
 }
